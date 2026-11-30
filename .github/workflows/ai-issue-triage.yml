@@ -1,0 +1,65 @@
+name: AI Issue Triage & Copilot Dispatch
+
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "トリアージ対象のIssue番号"
+        required: true
+        type: string
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Triage Issue with Gemini CLI
+        uses: google-github-actions/run-gemini-cli@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ inputs.issue_number || github.event.issue.number }}
+          GEMINI_CLI_TRUST_WORKSPACE: "true"
+        with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          settings: |
+            {
+              "coreTools": [
+                "run_shell_command(gh issue view)",
+                "run_shell_command(gh issue list)",
+                "run_shell_command(gh issue edit)",
+                "run_shell_command(gh issue comment)",
+                "run_shell_command(gh label list)"
+              ]
+            }
+          prompt: |
+            あなたはリポジトリのIssueトリアージ担当です。日本語で対応してください。
+            対象Issue番号は環境変数 ISSUE_NUMBER です。
+
+            以下の手順を `gh` コマンドで実行してください：
+            1. `gh issue view "$ISSUE_NUMBER"` で対象Issueの内容を確認する。
+            2. `gh issue list --state all --limit 30` で既存Issueを確認し、重複がないかチェックする。
+            3. `gh label list` で利用可能なラベルを確認し、`gh issue edit "$ISSUE_NUMBER" --add-label "..."` で適切な分類ラベル（bug, enhancement, question, duplicate 等）を付与する。
+            4. 重複候補がある場合は、該当Issue番号（#XX）へのリンクを含めて `gh issue comment "$ISSUE_NUMBER" --body "..."` で簡潔にトリアージ結果をコメントする。
+            5. このIssueが「明確なバグ修正」または「スコープが小さい機能改善」であり、AIによる自動修正PR作成に適していると判断した場合のみ、追加で `copilot-fix` ラベルを付与する（質問・重複・要件が曖昧な場合は付けない）。
+
+      - name: Assign Copilot if copilot-fix label is attached
+        env:
+          GH_TOKEN: ${{ secrets.COPILOT_ASSIGN_TOKEN }}
+          ISSUE_NUMBER: ${{ inputs.issue_number || github.event.issue.number }}
+        run: |
+          LABELS=$(gh issue view "$ISSUE_NUMBER" --json labels -q '.labels[].name')
+          if echo "$LABELS" | grep -qx "copilot-fix"; then
+            echo "Assigning issue #$ISSUE_NUMBER to @copilot..."
+            gh issue edit "$ISSUE_NUMBER" --add-assignee "@copilot"
+          else
+            echo "copilot-fix label not found. Skipping Copilot assignment."
+          fi

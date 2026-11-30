@@ -3,3 +3,7 @@ target/
 legacy_python/
 *.old
 *.new
+# Antigravity Deck hooks
+.agents/hooks.json
+.agents/scripts/deck-hook.mjs
+.gemini/
