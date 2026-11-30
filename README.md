@@ -57,3 +57,7 @@ git push origin v2.0.1
 ## ライセンス
 
 [MIT License](LICENSE) のもとで公開しています。アルゴリズムの参考元については [ATTRIBUTION.md](ATTRIBUTION.md) を参照してください。
+
+## コントリビューション
+
+バグ報告や機能要望、プルリクエストについては [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。
