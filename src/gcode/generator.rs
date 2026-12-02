@@ -342,6 +342,7 @@ pub fn parse_gcode_for_sim(lines: &[String]) -> (Vec<SimSegment>, GCodeStats) {
     let mut last_feed = 100.0_f64;
     let mut last_rapid_feed = 500.0_f64;
     let mut is_rapid = true;
+    let mut unit_scale = 1.0_f64;
 
     for raw in lines {
         let line = raw.trim();
@@ -351,17 +352,30 @@ pub fn parse_gcode_for_sim(lines: &[String]) -> (Vec<SimSegment>, GCodeStats) {
         // インラインコメント除去
         let code_part = line.split('(').next().unwrap_or(line).trim();
 
+        if has_gcode(code_part, 20) {
+            unit_scale = 25.4;
+        } else if has_gcode(code_part, 21) {
+            unit_scale = 1.0;
+        }
+
         if code_part.contains("G00") || code_part.contains("G0 ") || code_part == "G0" {
             is_rapid = true;
         } else if code_part.contains("G01") || code_part.contains("G1 ") || code_part == "G1" {
             is_rapid = false;
         }
 
-        let nx = extract_gcode_val(code_part, 'X').unwrap_or(cx);
-        let ny = extract_gcode_val(code_part, 'Y').unwrap_or(cy);
-        let nz = extract_gcode_val(code_part, 'Z').unwrap_or(cz);
+        let nx = extract_gcode_val(code_part, 'X')
+            .map(|value| value * unit_scale)
+            .unwrap_or(cx);
+        let ny = extract_gcode_val(code_part, 'Y')
+            .map(|value| value * unit_scale)
+            .unwrap_or(cy);
+        let nz = extract_gcode_val(code_part, 'Z')
+            .map(|value| value * unit_scale)
+            .unwrap_or(cz);
         if let Some(f) = extract_gcode_val(code_part, 'F') {
             if f > 0.0 {
+                let f = f * unit_scale;
                 if is_rapid {
                     last_rapid_feed = f;
                 } else {
@@ -417,4 +431,41 @@ fn extract_gcode_val(line: &str, key: char) -> Option<f64> {
         .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '+' || *c == '-')
         .collect();
     s.parse::<f64>().ok()
+}
+
+fn has_gcode(line: &str, code: u32) -> bool {
+    line.split('G').skip(1).any(|word| {
+        let code_text: String = word
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+        code_text.parse::<f64>().ok() == Some(code as f64)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_gcode_for_sim, MoveKind};
+
+    #[test]
+    fn converts_coordinates_when_gcode_units_change() {
+        let lines = [
+            "G21".to_string(),
+            "G0 X25.4 Y0".to_string(),
+            "G20".to_string(),
+            "G1 X2 Y1".to_string(),
+            "G21".to_string(),
+            "G1 X76.2 Y50.8".to_string(),
+        ];
+
+        let (segments, _) = parse_gcode_for_sim(&lines);
+
+        assert_eq!(segments.len(), 3);
+        assert_eq!(segments[0].end, [25.4, 0.0, 0.0]);
+        assert_eq!(segments[0].kind, MoveKind::Rapid);
+        assert_eq!(segments[1].start, [25.4, 0.0, 0.0]);
+        assert_eq!(segments[1].end, [50.8, 25.4, 0.0]);
+        assert_eq!(segments[2].start, [50.8, 25.4, 0.0]);
+        assert_eq!(segments[2].end, [76.2, 50.8, 0.0]);
+    }
 }
