@@ -1,6 +1,6 @@
 [package]
 name = "altair_cam"
-version = "2.0.11"
+version = "2.1.0"
 edition = "2021"
 description = "PCB CNC CAM Software"
 authors = ["Altairu"]

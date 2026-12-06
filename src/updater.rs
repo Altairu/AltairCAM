@@ -9,6 +9,9 @@ use std::path::PathBuf;
 use std::process::Command;
 
 const GITHUB_API_LATEST: &str = "https://api.github.com/repos/Altairu/AltairCAM/releases/latest";
+const GITHUB_RELEASES_ATOM: &str = "https://github.com/Altairu/AltairCAM/releases.atom";
+const GITHUB_RELEASES_BASE: &str = "https://github.com/Altairu/AltairCAM/releases";
+const WINDOWS_ASSET_NAME: &str = "AltairCAM-windows-x86_64.exe";
 
 #[derive(Debug, Deserialize)]
 struct GitHubRelease {
@@ -57,6 +60,20 @@ pub fn check_for_updates() -> Result<Option<UpdateInfo>, String> {
     let current_ver = Version::parse(current_str)
         .map_err(|e| format!("現在のバージョン解析エラー: {}", e))?;
 
+    match fetch_latest_from_api(current_str, &current_ver) {
+        Ok(info) => Ok(info),
+        Err(api_err) => match fetch_latest_from_atom(current_str, &current_ver) {
+            Ok(info) => Ok(info),
+            Err(atom_err) => Err(format!(
+                "最新バージョンの確認に失敗しました（GitHub API: {} / Atomフィード: {}）",
+                api_err, atom_err
+            )),
+        },
+    }
+}
+
+/// GitHub API から最新リリース情報を取得する
+fn fetch_latest_from_api(current_str: &str, current_ver: &Version) -> Result<Option<UpdateInfo>, String> {
     let mut response = ureq::get(GITHUB_API_LATEST)
         .header("User-Agent", &format!("AltairCAM/{}", current_str))
         .header("Accept", "application/vnd.github+json")
@@ -68,11 +85,10 @@ pub fn check_for_updates() -> Result<Option<UpdateInfo>, String> {
         .read_json()
         .map_err(|e| format!("リリース情報の解析に失敗しました: {}", e))?;
 
-    let tag_clean = release.tag_name.trim_start_matches(['v', 'V']);
-    let latest_ver = Version::parse(tag_clean)
-        .map_err(|e| format!("最新バージョン番号({})の解析に失敗しました: {}", release.tag_name, e))?;
+    let latest_ver = parse_app_tag_version(&release.tag_name)
+        .ok_or_else(|| format!("最新バージョン番号({})の解析に失敗しました", release.tag_name))?;
 
-    if latest_ver <= current_ver {
+    if latest_ver <= *current_ver {
         return Ok(None);
     }
 
@@ -90,6 +106,120 @@ pub fn check_for_updates() -> Result<Option<UpdateInfo>, String> {
         exe_download_url: exe_asset.map(|a| a.browser_download_url.clone()),
         asset_size: exe_asset.map(|a| a.size).unwrap_or(0),
     }))
+}
+
+/// GitHub Releases の Atom フィードから最新リリース情報を取得する（レート制限回避用フォールバック）
+fn fetch_latest_from_atom(current_str: &str, current_ver: &Version) -> Result<Option<UpdateInfo>, String> {
+    let mut response = ureq::get(GITHUB_RELEASES_ATOM)
+        .header("User-Agent", &format!("AltairCAM/{}", current_str))
+        .header("Accept", "application/atom+xml, application/xml, text/xml")
+        .call()
+        .map_err(|e| format!("Atomフィードへの接続に失敗しました: {}", e))?;
+
+    let xml = response
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| format!("Atomフィードの読み取りに失敗しました: {}", e))?;
+
+    let (tag_name, latest_ver) = parse_latest_tag_from_atom(&xml)
+        .ok_or_else(|| "Atomフィードから有効なバージョンタグが見つかりませんでした".to_string())?;
+
+    Ok(build_update_info_from_tag(
+        current_str,
+        current_ver,
+        &tag_name,
+        &latest_ver,
+    ))
+}
+
+/// タグ名が対象アプリ（AltairCAM）のバージョン形式かを判定し、Version を返す
+fn parse_app_tag_version(tag: &str) -> Option<Version> {
+    let trimmed = tag.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let ver_str = trimmed.strip_prefix('v').or_else(|| trimmed.strip_prefix('V')).unwrap_or(trimmed);
+    if !ver_str.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Version::parse(ver_str).ok()
+}
+
+/// releases.atom の XML から対象アプリの最新タグ名とバージョンを抽出する
+fn parse_latest_tag_from_atom(xml: &str) -> Option<(String, Version)> {
+    let mut best: Option<(String, Version)> = None;
+
+    for entry in xml.split("<entry>").skip(1) {
+        let entry_end = entry.find("</entry>").unwrap_or(entry.len());
+        let entry_body = &entry[..entry_end];
+
+        let tag_opt = extract_tag_from_release_link(entry_body)
+            .or_else(|| extract_tag_from_id(entry_body));
+
+        if let Some(tag) = tag_opt {
+            if let Some(ver) = parse_app_tag_version(&tag) {
+                if best.as_ref().is_none_or(|(_, best_ver)| ver > *best_ver) {
+                    best = Some((tag, ver));
+                }
+            }
+        }
+    }
+
+    best
+}
+
+/// エントリ内の releases/tag/<TAG> リンクからタグ名を抽出する
+fn extract_tag_from_release_link(entry: &str) -> Option<String> {
+    let marker = "releases/tag/";
+    let start = entry.find(marker)? + marker.len();
+    let rest = &entry[start..];
+    let end = rest
+        .find(['"', '\'', '<', '>', '&', ' ', '\r', '\n'])
+        .unwrap_or(rest.len());
+    let tag = rest[..end].trim();
+    if tag.is_empty() {
+        None
+    } else {
+        Some(tag.to_string())
+    }
+}
+
+/// エントリ内の <id>...</id> から末尾のタグ名を抽出する
+fn extract_tag_from_id(entry: &str) -> Option<String> {
+    let start = entry.find("<id>")? + "<id>".len();
+    let rest = &entry[start..];
+    let end = rest.find("</id>")?;
+    let id_text = rest[..end].trim();
+    let tag = id_text.rsplit('/').next()?.trim();
+    if tag.is_empty() {
+        None
+    } else {
+        Some(tag.to_string())
+    }
+}
+
+/// タグ名とバージョンからフォールバック用の UpdateInfo を組み立てる
+fn build_update_info_from_tag(
+    current_str: &str,
+    current_ver: &Version,
+    tag_name: &str,
+    latest_ver: &Version,
+) -> Option<UpdateInfo> {
+    if *latest_ver <= *current_ver {
+        return None;
+    }
+
+    Some(UpdateInfo {
+        current_version: current_str.to_string(),
+        latest_version: latest_ver.to_string(),
+        release_notes: "GitHub APIの制限によりリリースノートを取得できませんでした。詳細はリリースページをご確認ください。".to_string(),
+        html_url: format!("{}/tag/{}", GITHUB_RELEASES_BASE, tag_name),
+        exe_download_url: Some(format!(
+            "{}/download/{}/{}",
+            GITHUB_RELEASES_BASE, tag_name, WINDOWS_ASSET_NAME
+        )),
+        asset_size: 0,
+    })
 }
 
 /// 更新をダウンロードして実行ファイルを差し替え、再起動する
@@ -230,5 +360,82 @@ mod tests {
             .expect("ヘッダー読み取りに失敗");
         assert!(n >= 2, "読み取りサイズが不足: {}", n);
         assert_eq!(&buf[0..2], b"MZ", "PEヘッダー(MZ)ではありません: {:?}", &buf[0..n]);
+    }
+
+    #[test]
+    fn test_parse_latest_tag_from_atom_basic() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>tag:github.com,2008:Repository/12345/v2.0.10</id>
+    <link rel="alternate" type="text/html" href="https://github.com/Altairu/AltairCAM/releases/tag/v2.0.10"/>
+    <title>v2.0.10</title>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/12345/v2.0.12</id>
+    <link rel="alternate" type="text/html" href="https://github.com/Altairu/AltairCAM/releases/tag/v2.0.12"/>
+    <title>v2.0.12</title>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/12345/v2.0.11</id>
+    <link rel="alternate" type="text/html" href="https://github.com/Altairu/AltairCAM/releases/tag/v2.0.11"/>
+    <title>v2.0.11</title>
+  </entry>
+</feed>"#;
+
+        let parsed = parse_latest_tag_from_atom(xml);
+        assert_eq!(parsed, Some(("v2.0.12".to_string(), Version::new(2, 0, 12))));
+    }
+
+    #[test]
+    fn test_parse_latest_tag_from_atom_ignores_other_app_tags() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>tag:github.com,2008:Repository/12345/mobile-v9.9.9</id>
+    <link rel="alternate" type="text/html" href="https://github.com/Altairu/AltairCAM/releases/tag/mobile-v9.9.9"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/12345/android-v3.0.0</id>
+    <link rel="alternate" type="text/html" href="https://github.com/Altairu/AltairCAM/releases/tag/android-v3.0.0"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/12345/v2.0.11</id>
+    <link rel="alternate" type="text/html" href="https://github.com/Altairu/AltairCAM/releases/tag/v2.0.11"/>
+  </entry>
+</feed>"#;
+
+        let parsed = parse_latest_tag_from_atom(xml);
+        assert_eq!(parsed, Some(("v2.0.11".to_string(), Version::new(2, 0, 11))));
+    }
+
+    #[test]
+    fn test_parse_latest_tag_from_atom_id_fallback() {
+        let xml = r#"<feed><entry><id>tag:github.com,2008:Repository/12345/v2.1.0</id></entry></feed>"#;
+        let parsed = parse_latest_tag_from_atom(xml);
+        assert_eq!(parsed, Some(("v2.1.0".to_string(), Version::new(2, 1, 0))));
+    }
+
+    #[test]
+    fn test_build_update_info_from_tag_version_comparison() {
+        let current = Version::new(2, 0, 11);
+
+        // 新しいバージョンの場合は UpdateInfo が組み立てられる
+        let newer = build_update_info_from_tag("2.0.11", &current, "v2.0.12", &Version::new(2, 0, 12))
+            .expect("新しいバージョンは Some を返すはず");
+        assert_eq!(newer.current_version, "2.0.11");
+        assert_eq!(newer.latest_version, "2.0.12");
+        assert_eq!(
+            newer.html_url,
+            "https://github.com/Altairu/AltairCAM/releases/tag/v2.0.12"
+        );
+        assert_eq!(
+            newer.exe_download_url.as_deref(),
+            Some("https://github.com/Altairu/AltairCAM/releases/download/v2.0.12/AltairCAM-windows-x86_64.exe")
+        );
+
+        // 同じバージョンや古いバージョンの場合は None
+        assert!(build_update_info_from_tag("2.0.11", &current, "v2.0.11", &Version::new(2, 0, 11)).is_none());
+        assert!(build_update_info_from_tag("2.0.11", &current, "v2.0.10", &Version::new(2, 0, 10)).is_none());
     }
 }
