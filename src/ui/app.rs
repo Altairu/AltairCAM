@@ -16,6 +16,7 @@ use crate::ui::dialogs::{self, DialogsState, HelpTab};
 use crate::ui::preview_2d::{Preview2DParams, Preview2DState};
 use crate::ui::preview_3d::Preview3DState;
 use crate::ui::simulator::SimulatorState;
+use crate::ui::splash::SplashState;
 use crate::updater::{self, UpdateInfo};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +75,7 @@ pub struct AltairCamApp {
     update_status_text: Option<String>,
     update_rx: Option<Receiver<UpdateMessage>>,
     updating_in_progress: bool,
+    splash: SplashState,
 }
 
 impl AltairCamApp {
@@ -109,6 +111,7 @@ impl AltairCamApp {
             update_status_text: None,
             update_rx: None,
             updating_in_progress: false,
+            splash: SplashState::new(),
         };
 
         if app.config.auto_check_updates {
@@ -858,6 +861,9 @@ impl eframe::App for AltairCamApp {
 
         // ダイアログ群
         self.render_dialogs(&ctx);
+
+        // 起動画面オーバーレイ
+        self.splash.show(&ctx);
     }
 
     fn on_exit(&mut self) {
