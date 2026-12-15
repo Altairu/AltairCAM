@@ -20,6 +20,8 @@ jobs:
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "windows-release"
 
       - name: Build release binary
         run: cargo build --release
