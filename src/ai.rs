@@ -38,6 +38,8 @@ pub struct AiSettings {
     pub acp_command: String,
     #[serde(default = "default_acp_args")]
     pub acp_args: String,
+    #[serde(default)]
+    pub acp_model: String,
 }
 
 impl Default for AiSettings {
@@ -49,6 +51,7 @@ impl Default for AiSettings {
             model: "gpt-4o-mini".to_string(),
             acp_command: default_acp_command(),
             acp_args: default_acp_args(),
+            acp_model: String::new(),
         }
     }
 }
@@ -125,6 +128,7 @@ pub fn send_chat_message(
         AiProviderKind::Acp => crate::acp::send_acp_prompt(
             &settings.acp_command,
             &settings.acp_args,
+            Some(settings.acp_model.as_str()).filter(|s| !s.trim().is_empty()),
             history,
             project_context_json,
         ),

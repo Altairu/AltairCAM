@@ -1,6 +1,6 @@
 //! GUI 内蔵 AI チャットパネル
 
-use altair_cam::acp::{discover_acp_agents, known_acp_presets, DetectedAcpAgent};
+use altair_cam::acp::{discover_acp_agents, fetch_acp_models, AcpModelInfo, DetectedAcpAgent};
 use altair_cam::ai::{send_chat_message, AiAction, AiProviderKind, AiResponse, AiSettings, ChatMessage};
 use eframe::egui;
 use std::sync::mpsc;
@@ -19,6 +19,10 @@ pub struct ChatPanelState {
     pub settings_status: Option<String>,
     pub detected_acp_agents: Vec<DetectedAcpAgent>,
     pub acp_scanned: bool,
+    pub acp_models: Vec<AcpModelInfo>,
+    pub acp_models_loading: bool,
+    pub acp_models_rx: Option<mpsc::Receiver<Result<(Vec<AcpModelInfo>, Option<String>), String>>>,
+    pub acp_models_status: Option<String>,
 }
 
 impl Default for ChatPanelState {
@@ -38,6 +42,10 @@ impl Default for ChatPanelState {
             settings_status: None,
             detected_acp_agents: Vec::new(),
             acp_scanned: false,
+            acp_models: Vec::new(),
+            acp_models_loading: false,
+            acp_models_rx: None,
+            acp_models_status: None,
         }
     }
 }
@@ -68,6 +76,32 @@ pub fn render_chat_panel(
                 }
                 Err(err) => {
                     state.last_error = Some(err);
+                }
+            }
+        }
+    }
+
+    // ACP モデル一覧の非同期取得結果を受信
+    if let Some(rx) = &state.acp_models_rx {
+        if let Ok(res) = rx.try_recv() {
+            state.acp_models_loading = false;
+            state.acp_models_rx = None;
+            match res {
+                Ok((models, current)) => {
+                    if models.is_empty() {
+                        state.acp_models_status = Some("モデル一覧が空です（デフォルト使用）".to_string());
+                    } else {
+                        state.acp_models_status = Some(format!("{} 件取得", models.len()));
+                    }
+                    state.acp_models = models;
+                    if state.settings.acp_model.trim().is_empty() {
+                        if let Some(cur) = current {
+                            state.settings.acp_model = cur;
+                        }
+                    }
+                }
+                Err(e) => {
+                    state.acp_models_status = Some(format!("取得失敗: {}", e));
                 }
             }
         }
@@ -184,20 +218,14 @@ pub fn render_chat_panel(
                                     if ui.selectable_label(selected, &agent.name).clicked() {
                                         state.settings.acp_command = agent.command.clone();
                                         state.settings.acp_args = agent.args.clone();
+                                        state.acp_models.clear();
+                                        state.acp_models_status = None;
                                     }
                                 }
                             });
+                        } else {
+                            ui.small("インストール済みのACPエージェントが見つかりませんでした。下の欄に直接入力できます。");
                         }
-                        ui.label("プリセット:");
-                        ui.horizontal_wrapped(|ui| {
-                            for preset in known_acp_presets() {
-                                let selected = state.settings.acp_command == preset.command;
-                                if ui.selectable_label(selected, preset.name).clicked() {
-                                    state.settings.acp_command = preset.command.to_string();
-                                    state.settings.acp_args = preset.args.to_string();
-                                }
-                            }
-                        });
                         ui.label("コマンド:");
                         ui.add(
                             egui::TextEdit::singleline(&mut state.settings.acp_command)
@@ -208,6 +236,55 @@ pub fn render_chat_panel(
                             egui::TextEdit::singleline(&mut state.settings.acp_args)
                                 .desired_width(f32::INFINITY),
                         );
+                        ui.horizontal(|ui| {
+                            ui.label("モデル:");
+                            if ui
+                                .add_enabled(!state.acp_models_loading, egui::Button::new("一覧を取得"))
+                                .clicked()
+                            {
+                                state.acp_models_loading = true;
+                                state.acp_models_status = Some("取得中...".to_string());
+                                let cmd = state.settings.acp_command.clone();
+                                let args = state.settings.acp_args.clone();
+                                let ctx_clone = ui.ctx().clone();
+                                let (tx, rx) = mpsc::channel();
+                                state.acp_models_rx = Some(rx);
+                                thread::spawn(move || {
+                                    let res = fetch_acp_models(&cmd, &args);
+                                    let _ = tx.send(res);
+                                    ctx_clone.request_repaint();
+                                });
+                            }
+                            if let Some(ref st) = state.acp_models_status {
+                                ui.small(st);
+                            }
+                        });
+                        let selected_label = if state.settings.acp_model.trim().is_empty() {
+                            "デフォルト (自動)".to_string()
+                        } else {
+                            state.acp_models
+                                .iter()
+                                .find(|m| m.id == state.settings.acp_model)
+                                .map(|m| m.name.clone())
+                                .unwrap_or_else(|| state.settings.acp_model.clone())
+                        };
+                        egui::ComboBox::from_id_salt("acp_model_combo")
+                            .selected_text(selected_label)
+                            .width(ui.available_width())
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut state.settings.acp_model,
+                                    String::new(),
+                                    "デフォルト (自動)",
+                                );
+                                for m in &state.acp_models {
+                                    ui.selectable_value(
+                                        &mut state.settings.acp_model,
+                                        m.id.clone(),
+                                        &m.name,
+                                    );
+                                }
+                            });
                         ui.small("PC にインストール済みの ACP 対応 CLI エージェントを起動して対話します。");
                     } else {
                         ui.label("Model:");

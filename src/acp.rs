@@ -23,6 +23,51 @@ pub struct DetectedAcpAgent {
     pub args: String,
 }
 
+/// ACP エージェントが提供するモデル情報
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AcpModelInfo {
+    pub id: String,
+    pub name: String,
+}
+
+/// session/new の応答から利用可能なモデル一覧と現在のモデルIDを抽出する
+pub fn extract_acp_models(session_res: &Value) -> (Vec<AcpModelInfo>, Option<String>) {
+    let mut models = Vec::new();
+    let models_obj = match session_res.get("models") {
+        Some(m) => m,
+        None => return (models, None),
+    };
+    let current = models_obj
+        .get("currentModelId")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
+    if let Some(arr) = models_obj.get("availableModels").and_then(|v| v.as_array()) {
+        for item in arr {
+            let id = item
+                .get("modelId")
+                .or_else(|| item.get("id"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            if id.is_empty() {
+                continue;
+            }
+            let name = item
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(id);
+            models.push(AcpModelInfo {
+                id: id.to_string(),
+                name: name.to_string(),
+            });
+        }
+    }
+    (models, current)
+}
+
 const KNOWN_ACP_PRESETS: &[AcpAgentPreset] = &[
     AcpAgentPreset {
         name: "Google Antigravity",
@@ -293,10 +338,90 @@ fn read_response_for_id(
     }
 }
 
+/// ACP エージェントから利用可能なモデル一覧を取得する
+pub fn fetch_acp_models(
+    command: &str,
+    args_str: &str,
+) -> Result<(Vec<AcpModelInfo>, Option<String>), String> {
+    let cmd_trimmed = command.trim();
+    if cmd_trimmed.is_empty() {
+        return Err("ACP コマンドが設定されていません".to_string());
+    }
+
+    let args = split_command_args(args_str);
+    let mut cmd = Command::new(cmd_trimmed);
+    cmd.args(&args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("ACPプロセス '{}' の起動に失敗しました: {}", cmd_trimmed, e))?;
+
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "ACPプロセスの標準入力を取得できませんでした".to_string())?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "ACPプロセスの標準出力を取得できませんでした".to_string())?;
+    let mut reader = BufReader::new(stdout);
+    let mut collected_text = String::new();
+
+    send_json_line(
+        &mut stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": 1,
+                "clientInfo": {
+                    "name": "AltairCAM",
+                    "version": env!("APP_VERSION")
+                }
+            }
+        }),
+    )?;
+    let _ = read_response_for_id(&mut reader, &mut stdin, 1, &mut collected_text)?;
+
+    let cwd = std::env::current_dir()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|_| ".".to_string());
+    send_json_line(
+        &mut stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "session/new",
+            "params": {
+                "cwd": cwd,
+                "mcpServers": []
+            }
+        }),
+    )?;
+    let session_res = read_response_for_id(&mut reader, &mut stdin, 2, &mut collected_text)?;
+
+    drop(stdin);
+    let _ = child.kill();
+    let _ = child.wait();
+
+    Ok(extract_acp_models(&session_res))
+}
+
 /// 外部の ACP 対応 CLI エージェントを起動してプロンプトを送信する
 pub fn send_acp_prompt(
     command: &str,
     args_str: &str,
+    model_id: Option<&str>,
     history: &[ChatMessage],
     project_context_json: &str,
 ) -> Result<AiResponse, String> {
@@ -375,13 +500,33 @@ pub fn send_acp_prompt(
         .ok_or_else(|| "ACP session/new の応答に sessionId がありません".to_string())?
         .to_string();
 
+    // 2.5 session/set_model (指定がある場合のみ・未対応でも続行)
+    if let Some(mid) = model_id.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        if send_json_line(
+            &mut stdin,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "session/set_model",
+                "params": {
+                    "sessionId": session_id,
+                    "modelId": mid
+                }
+            }),
+        )
+        .is_ok()
+        {
+            let _ = read_response_for_id(&mut reader, &mut stdin, 3, &mut collected_text);
+        }
+    }
+
     // 3. session/prompt
     let prompt_text = build_acp_prompt_text(history, project_context_json);
     send_json_line(
         &mut stdin,
         &json!({
             "jsonrpc": "2.0",
-            "id": 3,
+            "id": 4,
             "method": "session/prompt",
             "params": {
                 "sessionId": session_id,
@@ -391,7 +536,7 @@ pub fn send_acp_prompt(
             }
         }),
     )?;
-    let _prompt_res = read_response_for_id(&mut reader, &mut stdin, 3, &mut collected_text)?;
+    let _prompt_res = read_response_for_id(&mut reader, &mut stdin, 4, &mut collected_text)?;
 
     drop(stdin);
     let _ = child.kill();
@@ -466,5 +611,24 @@ mod tests {
 
         let _ = std::fs::remove_file(&dummy_path);
         let _ = std::fs::remove_dir(&tmp_dir);
+    }
+
+    #[test]
+    fn test_extract_acp_models() {
+        let session_res = json!({
+            "sessionId": "s1",
+            "models": {
+                "currentModelId": "gemini-2.5-pro",
+                "availableModels": [
+                    { "modelId": "gemini-2.5-flash", "name": "Gemini 2.5 Flash" },
+                    { "modelId": "gemini-2.5-pro", "name": "Gemini 2.5 Pro" }
+                ]
+            }
+        });
+        let (models, current) = extract_acp_models(&session_res);
+        assert_eq!(current, Some("gemini-2.5-pro".to_string()));
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0].id, "gemini-2.5-flash");
+        assert_eq!(models[1].name, "Gemini 2.5 Pro");
     }
 }
