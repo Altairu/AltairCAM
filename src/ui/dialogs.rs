@@ -545,6 +545,7 @@ fn render_help_ai_mcp_tab(ui: &mut egui::Ui) {
     ui.add_space(4.0);
     ui.label("・OpenAI互換 / Ollama: OpenAI API やローカルの Ollama / LM Studio に接続できます。");
     ui.label("・Gemini: Google AI Studio の API キーで接続できます。");
+    ui.label("・ACP (外部CLI): PC にインストール済みの Gemini CLI などの ACP 対応エージェントを起動して対話できます。");
     ui.label("・API キーはプロジェクト設定とは別のローカル専用ファイル (ai_settings.json) に保存されます。");
 
     ui.add_space(10.0);

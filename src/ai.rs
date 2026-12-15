@@ -10,12 +10,21 @@ use std::path::{Path, PathBuf};
 pub enum AiProviderKind {
     OpenAiCompatible,
     Gemini,
+    Acp,
 }
 
 impl Default for AiProviderKind {
     fn default() -> Self {
         Self::OpenAiCompatible
     }
+}
+
+fn default_acp_command() -> String {
+    "gemini".to_string()
+}
+
+fn default_acp_args() -> String {
+    "--experimental-acp".to_string()
 }
 
 /// ローカル専用の AI 設定（プロジェクト設定 config.json とは分離して保存する）
@@ -25,6 +34,10 @@ pub struct AiSettings {
     pub api_key: String,
     pub base_url: String,
     pub model: String,
+    #[serde(default = "default_acp_command")]
+    pub acp_command: String,
+    #[serde(default = "default_acp_args")]
+    pub acp_args: String,
 }
 
 impl Default for AiSettings {
@@ -34,6 +47,8 @@ impl Default for AiSettings {
             api_key: String::new(),
             base_url: "https://api.openai.com/v1".to_string(),
             model: "gpt-4o-mini".to_string(),
+            acp_command: default_acp_command(),
+            acp_args: default_acp_args(),
         }
     }
 }
@@ -107,6 +122,12 @@ pub fn send_chat_message(
             send_openai_compatible(settings, history, project_context_json)
         }
         AiProviderKind::Gemini => send_gemini(settings, history, project_context_json),
+        AiProviderKind::Acp => crate::acp::send_acp_prompt(
+            &settings.acp_command,
+            &settings.acp_args,
+            history,
+            project_context_json,
+        ),
     }
 }
 

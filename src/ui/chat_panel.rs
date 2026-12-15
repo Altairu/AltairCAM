@@ -98,7 +98,7 @@ pub fn render_chat_panel(
             if state.show_settings {
                 egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.label("プロバイダ設定（ローカル保存）");
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         let prev = state.settings.provider;
                         ui.selectable_value(
                             &mut state.settings.provider,
@@ -109,6 +109,11 @@ pub fn render_chat_panel(
                             &mut state.settings.provider,
                             AiProviderKind::Gemini,
                             "Gemini",
+                        );
+                        ui.selectable_value(
+                            &mut state.settings.provider,
+                            AiProviderKind::Acp,
+                            "ACP (外部CLI)",
                         );
                         if prev != state.settings.provider {
                             match state.settings.provider {
@@ -122,6 +127,7 @@ pub fn render_chat_panel(
                                         state.settings.model = "gemini-2.5-flash".to_string();
                                     }
                                 }
+                                AiProviderKind::Acp => {}
                             }
                         }
                     });
@@ -153,17 +159,42 @@ pub fn render_chat_panel(
                                 .desired_width(f32::INFINITY),
                         );
                     }
-                    ui.label("Model:");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut state.settings.model)
-                            .desired_width(f32::INFINITY),
-                    );
-                    ui.label("API Key (ローカルLLMは空欄可):");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut state.settings.api_key)
-                            .password(true)
-                            .desired_width(f32::INFINITY),
-                    );
+                    if state.settings.provider == AiProviderKind::Acp {
+                        ui.label("プリセット:");
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("Gemini CLI").clicked() {
+                                state.settings.acp_command = "gemini".to_string();
+                                state.settings.acp_args = "--experimental-acp".to_string();
+                            }
+                            if ui.button("Claude Code").clicked() {
+                                state.settings.acp_command = "claude-code-acp".to_string();
+                                state.settings.acp_args = String::new();
+                            }
+                        });
+                        ui.label("コマンド:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut state.settings.acp_command)
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.label("引数:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut state.settings.acp_args)
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.small("PC にインストール済みの ACP 対応 CLI エージェントを起動して対話します。");
+                    } else {
+                        ui.label("Model:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut state.settings.model)
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.label("API Key (ローカルLLMは空欄可):");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut state.settings.api_key)
+                                .password(true)
+                                .desired_width(f32::INFINITY),
+                        );
+                    }
 
                     ui.horizontal(|ui| {
                         if ui.button("設定を保存").clicked() {

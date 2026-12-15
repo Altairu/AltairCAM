@@ -12,6 +12,7 @@ const GITHUB_API_LATEST: &str = "https://api.github.com/repos/Altairu/AltairCAM/
 const GITHUB_RELEASES_ATOM: &str = "https://github.com/Altairu/AltairCAM/releases.atom";
 const GITHUB_RELEASES_BASE: &str = "https://github.com/Altairu/AltairCAM/releases";
 const WINDOWS_ASSET_NAME: &str = "AltairCAM-windows-x86_64.exe";
+const WINDOWS_CLI_ZIP_NAME: &str = "altaircam-cli-windows-x86_64.zip";
 
 #[derive(Debug, Deserialize)]
 struct GitHubRelease {
@@ -282,6 +283,10 @@ pub fn download_and_install_update(download_url: &str) -> Result<(), String> {
             }
             let _ = fs::remove_file(&temp_new_path);
 
+            // 同梱 CLI (altaircam-cli.exe) もベストエフォートで配置する
+            #[cfg(target_os = "windows")]
+            try_install_cli_companion(download_url, exe_dir);
+
             // 新しいプロセスを起動して現在プロセスを終了
             Command::new(&current_exe)
                 .spawn()
@@ -339,6 +344,45 @@ fn install_elevated_windows(_temp_new_path: &std::path::Path, _current_exe: &std
     Err("権限が不足しています".to_string())
 }
 
+/// 同じリリースの altaircam-cli-windows-x86_64.zip を取得して実行フォルダへ展開する（失敗しても本体更新は止めない）
+pub fn derive_cli_zip_url(exe_download_url: &str) -> Option<String> {
+    let idx = exe_download_url.rfind('/')?;
+    Some(format!("{}/{}", &exe_download_url[..idx], WINDOWS_CLI_ZIP_NAME))
+}
+
+#[cfg(target_os = "windows")]
+fn try_install_cli_companion(exe_download_url: &str, exe_dir: &std::path::Path) {
+    use std::os::windows::process::CommandExt;
+    let Some(zip_url) = derive_cli_zip_url(exe_download_url) else {
+        return;
+    };
+    let Ok(mut resp) = ureq::get(&zip_url)
+        .header("User-Agent", &format!("AltairCAM/{}", env!("APP_VERSION")))
+        .call()
+    else {
+        return;
+    };
+    let mut bytes = Vec::new();
+    if resp.body_mut().as_reader().take(50 * 1024 * 1024).read_to_end(&mut bytes).is_err() || bytes.is_empty() {
+        return;
+    }
+    let temp_zip = env::temp_dir().join(format!("altaircam_cli_{}.zip", std::process::id()));
+    if fs::write(&temp_zip, &bytes).is_err() {
+        return;
+    }
+    let src = temp_zip.to_string_lossy().replace('\'', "''");
+    let dst = exe_dir.to_string_lossy().replace('\'', "''");
+    let ps_cmd = format!(
+        "Expand-Archive -LiteralPath '{src}' -DestinationPath '{dst}' -Force"
+    );
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+    let _ = Command::new("powershell")
+        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_cmd])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+    let _ = fs::remove_file(&temp_zip);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -349,6 +393,15 @@ mod tests {
         let res = check_for_updates();
         println!("check_for_updates result: {:?}", res);
         assert!(res.is_ok(), "GitHub API チェックがエラーになりました: {:?}", res);
+    }
+
+    #[test]
+    fn test_derive_cli_zip_url() {
+        let exe = "https://github.com/Altairu/AltairCAM/releases/download/v2.2.2/AltairCAM-windows-x86_64.exe";
+        assert_eq!(
+            derive_cli_zip_url(exe),
+            Some("https://github.com/Altairu/AltairCAM/releases/download/v2.2.2/altaircam-cli-windows-x86_64.zip".to_string())
+        );
     }
 
     #[test]

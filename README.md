@@ -51,7 +51,7 @@ cargo build --release
 
 ### GUI 内蔵 AI チャット
 
-画面右上の「AI チャット」ボタンからパネルを開き、OpenAI 互換 API (OpenAI / Ollama / LM Studio) または Gemini API を設定して利用できます。現在の基板サイズや DRC 結果を参照しながら切削条件を相談でき、AI からのツール呼び出しで設定変更やプリセット適用がリアルタイムにプレビューへ反映されます。
+画面右上の「AI チャット」ボタンからパネルを開き、OpenAI 互換 API (OpenAI / Ollama / LM Studio)、Gemini API、または ACP (Gemini CLI などの外部 CLI エージェント) を設定して利用できます。現在の基板サイズや DRC 結果を参照しながら切削条件を相談でき、API モードでは AI からのツール呼び出しで設定変更やプリセット適用がリアルタイムにプレビューへ反映されます。
 
 ### CLI / MCP サーバー (`altaircam-cli`)
 
