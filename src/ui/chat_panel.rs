@@ -128,6 +128,26 @@ pub fn render_chat_panel(
 
                     if state.settings.provider == AiProviderKind::OpenAiCompatible {
                         ui.label("Base URL:");
+                        ui.horizontal_wrapped(|ui| {
+                            let presets = [
+                                ("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
+                                ("Ollama", "http://localhost:11434/v1", "llama3.2"),
+                                ("LM Studio", "http://localhost:1234/v1", "local-model"),
+                                ("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
+                            ];
+                            for (label, url, default_model) in presets {
+                                let selected = state.settings.base_url.trim_end_matches('/') == url;
+                                if ui.selectable_label(selected, label).clicked() {
+                                    state.settings.base_url = url.to_string();
+                                    let is_default_model = state.settings.model.trim().is_empty()
+                                        || presets.iter().any(|(_, _, m)| *m == state.settings.model)
+                                        || state.settings.model.starts_with("gemini");
+                                    if is_default_model {
+                                        state.settings.model = default_model.to_string();
+                                    }
+                                }
+                            }
+                        });
                         ui.add(
                             egui::TextEdit::singleline(&mut state.settings.base_url)
                                 .desired_width(f32::INFINITY),
