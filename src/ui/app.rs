@@ -893,7 +893,7 @@ impl eframe::App for AltairCamApp {
                 ui.selectable_value(&mut self.active_view_tab, ViewTab::Preview3D, "3D ビュー");
                 ui.selectable_value(&mut self.active_view_tab, ViewTab::Simulation, "切削シミュレーション");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.toggle_value(&mut self.chat_panel.open, "AI チャット");
+                    ui.toggle_value(&mut self.chat_panel.open, "AI チャット (プレリリース)");
                 });
             });
             ui.separator();

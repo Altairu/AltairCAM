@@ -117,7 +117,7 @@ pub fn render_chat_panel(
         .min_size(260.0)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.heading("AI アシスタント");
+                ui.heading("AI アシスタント (プレリリース)");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("×").on_hover_text("閉じる").clicked() {
                         state.open = false;
@@ -152,7 +152,7 @@ pub fn render_chat_panel(
                         ui.selectable_value(
                             &mut state.settings.provider,
                             AiProviderKind::Acp,
-                            "ACP (外部CLI)",
+                            "ACP (外部CLI / 実験的)",
                         );
                         if prev != state.settings.provider {
                             match state.settings.provider {

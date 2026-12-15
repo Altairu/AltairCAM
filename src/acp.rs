@@ -70,12 +70,6 @@ pub fn extract_acp_models(session_res: &Value) -> (Vec<AcpModelInfo>, Option<Str
 
 const KNOWN_ACP_PRESETS: &[AcpAgentPreset] = &[
     AcpAgentPreset {
-        name: "Google Antigravity",
-        command: "agy",
-        args: "--acp",
-        bin_candidates: &["agy", "antigravity"],
-    },
-    AcpAgentPreset {
         name: "Gemini CLI",
         command: "gemini",
         args: "--experimental-acp",
@@ -612,8 +606,8 @@ mod tests {
     #[test]
     fn test_known_acp_presets_and_find_executable() {
         let presets = known_acp_presets();
-        assert!(presets.len() >= 7);
-        assert!(presets.iter().any(|p| p.name == "Google Antigravity"));
+        assert!(presets.len() >= 6);
+        assert!(presets.iter().any(|p| p.name == "Gemini CLI"));
         assert!(presets.iter().any(|p| p.name == "GitHub Copilot"));
 
         let tmp_dir = std::env::temp_dir().join(format!("altaircam_acp_test_{}", std::process::id()));
