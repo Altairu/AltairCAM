@@ -2,9 +2,9 @@
 
 use crate::ai::{AiResponse, ChatMessage};
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStderr, Command, Stdio};
 
 /// 既知の ACP エージェントプリセット
 #[derive(Debug, Clone, Copy)]
@@ -121,7 +121,7 @@ pub fn known_acp_presets() -> &'static [AcpAgentPreset] {
 /// 指定ディレクトリ群から実行ファイルを検索する
 pub fn find_executable_in_dirs(dirs: &[PathBuf], bin_name: &str) -> Option<PathBuf> {
     let extensions: &[&str] = if cfg!(target_os = "windows") {
-        &["", ".exe", ".cmd", ".bat"]
+        &[".exe", ".cmd", ".bat"]
     } else {
         &[""]
     };
@@ -274,9 +274,47 @@ fn send_json_line(stdin: &mut impl Write, val: &Value) -> Result<(), String> {
         .map_err(|e| format!("ACPプロセスのフラッシュエラー: {}", e))
 }
 
+fn spawn_acp_process(command: &str, args: &[String]) -> Result<Child, String> {
+    let lower = command.to_ascii_lowercase();
+    let mut cmd = if cfg!(target_os = "windows")
+        && (lower.ends_with(".cmd") || lower.ends_with(".bat"))
+    {
+        let mut c = Command::new("cmd");
+        c.arg("/C").arg(command).args(args);
+        c
+    } else {
+        let mut c = Command::new(command);
+        c.args(args);
+        c
+    };
+
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    cmd.spawn()
+        .map_err(|e| format!("ACPプロセス '{}' の起動に失敗しました: {}", command, e))
+}
+
+fn read_stderr_snippet(stderr: &mut Option<ChildStderr>) -> String {
+    let Some(mut err) = stderr.take() else {
+        return String::new();
+    };
+    let mut buf = String::new();
+    let _ = err.by_ref().take(2048).read_to_string(&mut buf);
+    buf.trim().to_string()
+}
+
 fn read_response_for_id(
     reader: &mut BufReader<std::process::ChildStdout>,
     stdin: &mut impl Write,
+    stderr: &mut Option<ChildStderr>,
     target_id: u64,
     collected_text: &mut String,
 ) -> Result<Value, String> {
@@ -287,7 +325,12 @@ fn read_response_for_id(
             .read_line(&mut line)
             .map_err(|e| format!("ACPプロセスの読み取りエラー: {}", e))?;
         if n == 0 {
-            return Err("ACPプロセスが応答前に終了しました".to_string());
+            let err_msg = read_stderr_snippet(stderr);
+            if err_msg.is_empty() {
+                return Err("ACPプロセスが応答前に終了しました".to_string());
+            } else {
+                return Err(format!("ACPプロセスが応答前に終了しました: {}", err_msg));
+            }
         }
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -349,21 +392,7 @@ pub fn fetch_acp_models(
     }
 
     let args = split_command_args(args_str);
-    let mut cmd = Command::new(cmd_trimmed);
-    cmd.args(&args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-
-    #[cfg(target_os = "windows")]
-    {
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("ACPプロセス '{}' の起動に失敗しました: {}", cmd_trimmed, e))?;
+    let mut child = spawn_acp_process(cmd_trimmed, &args)?;
 
     let mut stdin = child
         .stdin
@@ -373,6 +402,7 @@ pub fn fetch_acp_models(
         .stdout
         .take()
         .ok_or_else(|| "ACPプロセスの標準出力を取得できませんでした".to_string())?;
+    let mut stderr = child.stderr.take();
     let mut reader = BufReader::new(stdout);
     let mut collected_text = String::new();
 
@@ -391,7 +421,7 @@ pub fn fetch_acp_models(
             }
         }),
     )?;
-    let _ = read_response_for_id(&mut reader, &mut stdin, 1, &mut collected_text)?;
+    let _ = read_response_for_id(&mut reader, &mut stdin, &mut stderr, 1, &mut collected_text)?;
 
     let cwd = std::env::current_dir()
         .map(|p| p.to_string_lossy().to_string())
@@ -408,7 +438,8 @@ pub fn fetch_acp_models(
             }
         }),
     )?;
-    let session_res = read_response_for_id(&mut reader, &mut stdin, 2, &mut collected_text)?;
+    let session_res =
+        read_response_for_id(&mut reader, &mut stdin, &mut stderr, 2, &mut collected_text)?;
 
     drop(stdin);
     let _ = child.kill();
@@ -431,21 +462,7 @@ pub fn send_acp_prompt(
     }
 
     let args = split_command_args(args_str);
-    let mut cmd = Command::new(cmd_trimmed);
-    cmd.args(&args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-
-    #[cfg(target_os = "windows")]
-    {
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("ACPプロセス '{}' の起動に失敗しました: {}", cmd_trimmed, e))?;
+    let mut child = spawn_acp_process(cmd_trimmed, &args)?;
 
     let mut stdin = child
         .stdin
@@ -455,6 +472,7 @@ pub fn send_acp_prompt(
         .stdout
         .take()
         .ok_or_else(|| "ACPプロセスの標準出力を取得できませんでした".to_string())?;
+    let mut stderr = child.stderr.take();
     let mut reader = BufReader::new(stdout);
     let mut collected_text = String::new();
 
@@ -474,7 +492,7 @@ pub fn send_acp_prompt(
             }
         }),
     )?;
-    let _ = read_response_for_id(&mut reader, &mut stdin, 1, &mut collected_text)?;
+    let _ = read_response_for_id(&mut reader, &mut stdin, &mut stderr, 1, &mut collected_text)?;
 
     // 2. session/new
     let cwd = std::env::current_dir()
@@ -493,7 +511,8 @@ pub fn send_acp_prompt(
             }
         }),
     )?;
-    let session_res = read_response_for_id(&mut reader, &mut stdin, 2, &mut collected_text)?;
+    let session_res =
+        read_response_for_id(&mut reader, &mut stdin, &mut stderr, 2, &mut collected_text)?;
     let session_id = session_res
         .get("sessionId")
         .and_then(|s| s.as_str())
@@ -516,7 +535,7 @@ pub fn send_acp_prompt(
         )
         .is_ok()
         {
-            let _ = read_response_for_id(&mut reader, &mut stdin, 3, &mut collected_text);
+            let _ = read_response_for_id(&mut reader, &mut stdin, &mut stderr, 3, &mut collected_text);
         }
     }
 
@@ -536,7 +555,8 @@ pub fn send_acp_prompt(
             }
         }),
     )?;
-    let _prompt_res = read_response_for_id(&mut reader, &mut stdin, 4, &mut collected_text)?;
+    let _prompt_res =
+        read_response_for_id(&mut reader, &mut stdin, &mut stderr, 4, &mut collected_text)?;
 
     drop(stdin);
     let _ = child.kill();
@@ -598,8 +618,10 @@ mod tests {
 
         let tmp_dir = std::env::temp_dir().join(format!("altaircam_acp_test_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&tmp_dir);
+        let sh_path = tmp_dir.join("dummy_agent");
+        std::fs::write(&sh_path, b"").unwrap();
         let dummy_name = if cfg!(target_os = "windows") {
-            "dummy_agent.exe"
+            "dummy_agent.cmd"
         } else {
             "dummy_agent"
         };
@@ -609,6 +631,7 @@ mod tests {
         let found = find_executable_in_dirs(&[tmp_dir.clone()], "dummy_agent");
         assert_eq!(found, Some(dummy_path.clone()));
 
+        let _ = std::fs::remove_file(&sh_path);
         let _ = std::fs::remove_file(&dummy_path);
         let _ = std::fs::remove_dir(&tmp_dir);
     }
