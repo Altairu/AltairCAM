@@ -1,0 +1,576 @@
+//! GUIに依存しないヘッドレスCAM操作エンジン
+
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::config::{AppProjectConfig, LayerConfig};
+use crate::core::excellon::ExcellonParser;
+use crate::core::geometry::{Bounds, DrillData, DrillHole, Geometry, Toolpath};
+use crate::core::gerber::GerberParser;
+use crate::core::mirror::{mirror_drill_data, mirror_geometry, MirrorAxis};
+use crate::core::toolpath::{DrcReport, ToolpathGenerator};
+use crate::gcode::generator::{parse_gcode_for_sim, GCodeGenerator, GCodeSettings, GCodeStats};
+
+/// DRC結果のサマリー（シリアライズ用）
+#[derive(Debug, Clone, Serialize)]
+pub struct DrcSummary {
+    pub min_trace_width_mm: Option<f64>,
+    pub min_clearance_mm: Option<f64>,
+    pub uncut_bridges_count: usize,
+    pub narrow_traces_count: usize,
+    pub messages: Vec<String>,
+}
+
+impl DrcSummary {
+    pub fn from_report(report: &DrcReport) -> Self {
+        let mut messages = Vec::new();
+        for v in &report.uncut_bridges {
+            messages.push(format!("[未絶縁ブリッジ] {}", v.description));
+        }
+        for v in &report.narrow_traces {
+            messages.push(format!("[細線警告] {}", v.description));
+        }
+        Self {
+            min_trace_width_mm: report.min_trace_width_mm,
+            min_clearance_mm: report.min_clearance_mm,
+            uncut_bridges_count: report.uncut_bridges.len(),
+            narrow_traces_count: report.narrow_traces.len(),
+            messages,
+        }
+    }
+}
+
+/// バウンディングボックスのサマリー
+#[derive(Debug, Clone, Serialize)]
+pub struct BoundsSummary {
+    pub min_x: f64,
+    pub min_y: f64,
+    pub max_x: f64,
+    pub max_y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// プロジェクト全体の状態サマリー
+#[derive(Debug, Clone, Serialize)]
+pub struct ProjectStateSummary {
+    pub config: AppProjectConfig,
+    pub bounds: Option<BoundsSummary>,
+    pub b_cu_loaded: bool,
+    pub edge_cuts_loaded: bool,
+    pub drill_loaded: bool,
+    pub b_cu_toolpath_count: usize,
+    pub edge_toolpath_count: usize,
+    pub drill_hole_count: usize,
+    pub drc: Option<DrcSummary>,
+    pub b_cu_stats: GCodeStatsSummary,
+    pub edge_stats: GCodeStatsSummary,
+    pub drill_stats: GCodeStatsSummary,
+    pub preset_names: Vec<String>,
+}
+
+/// Gコード統計サマリー
+#[derive(Debug, Clone, Serialize)]
+pub struct GCodeStatsSummary {
+    pub cut_distance_mm: f64,
+    pub rapid_distance_mm: f64,
+    pub estimated_minutes: f64,
+}
+
+impl From<&GCodeStats> for GCodeStatsSummary {
+    fn from(s: &GCodeStats) -> Self {
+        Self {
+            cut_distance_mm: s.cut_distance_mm,
+            rapid_distance_mm: s.rapid_distance_mm,
+            estimated_minutes: s.estimated_minutes,
+        }
+    }
+}
+
+/// Gコード生成結果サマリー
+#[derive(Debug, Clone, Serialize)]
+pub struct GCodeOutputSummary {
+    pub layer: String,
+    pub line_count: usize,
+    pub output_path: Option<String>,
+    pub stats: GCodeStatsSummary,
+}
+
+/// ヘッドレスCAMエンジン
+pub struct CamEngine {
+    pub config: AppProjectConfig,
+    pub b_cu_data: Option<Geometry>,
+    pub edge_cuts_data: Option<Geometry>,
+    pub drill_data: Option<DrillData>,
+    pub b_cu_toolpaths: Vec<Toolpath>,
+    pub edge_toolpaths: Vec<Toolpath>,
+    pub drill_ordered_holes: Vec<DrillHole>,
+    pub drill_plunge_holes: Vec<DrillHole>,
+    pub drill_mill_toolpaths: Vec<Toolpath>,
+    pub drc_report: Option<DrcReport>,
+    pub b_cu_stats: GCodeStats,
+    pub edge_stats: GCodeStats,
+    pub drill_stats: GCodeStats,
+}
+
+impl CamEngine {
+    pub fn new(config: AppProjectConfig) -> Self {
+        Self {
+            config,
+            b_cu_data: None,
+            edge_cuts_data: None,
+            drill_data: None,
+            b_cu_toolpaths: Vec::new(),
+            edge_toolpaths: Vec::new(),
+            drill_ordered_holes: Vec::new(),
+            drill_plunge_holes: Vec::new(),
+            drill_mill_toolpaths: Vec::new(),
+            drc_report: None,
+            b_cu_stats: GCodeStats::default(),
+            edge_stats: GCodeStats::default(),
+            drill_stats: GCodeStats::default(),
+        }
+    }
+
+    /// ガーバーおよびドリルファイルを読み込む
+    pub fn load_files(
+        &mut self,
+        b_cu: Option<String>,
+        edge_cuts: Option<String>,
+        drill: Option<String>,
+    ) -> Result<Vec<String>, String> {
+        if let Some(p) = b_cu {
+            self.config.b_cu.filepath = p;
+        }
+        if let Some(p) = edge_cuts {
+            self.config.edge_cuts.filepath = p;
+        }
+        if let Some(p) = drill {
+            self.config.drill.filepath = p;
+        }
+
+        let mut logs = Vec::new();
+        self.b_cu_data = None;
+        self.edge_cuts_data = None;
+        self.drill_data = None;
+        self.b_cu_toolpaths.clear();
+        self.edge_toolpaths.clear();
+        self.drill_ordered_holes.clear();
+        self.drill_plunge_holes.clear();
+        self.drill_mill_toolpaths.clear();
+        self.drc_report = None;
+
+        if self.config.b_cu.enabled && !self.config.b_cu.filepath.is_empty() {
+            let g = GerberParser::parse_file(&self.config.b_cu.filepath)
+                .map_err(|e| format!("B_Cu 読込エラー: {}", e))?;
+            logs.push(format!("B_Cu 読込: {}", g.summary()));
+            self.b_cu_data = Some(g);
+        }
+
+        if self.config.edge_cuts.enabled && !self.config.edge_cuts.filepath.is_empty() {
+            let g = GerberParser::parse_file(&self.config.edge_cuts.filepath)
+                .map_err(|e| format!("Edge_Cuts 読込エラー: {}", e))?;
+            logs.push(format!("Edge_Cuts 読込: {}", g.summary()));
+            self.edge_cuts_data = Some(g);
+        }
+
+        if self.config.drill.enabled && !self.config.drill.filepath.is_empty() {
+            let d = ExcellonParser::parse_file(&self.config.drill.filepath)
+                .map_err(|e| format!("Drill 読込エラー: {}", e))?;
+            logs.push(format!("Drill 読込: {}", d.summary()));
+            self.drill_data = Some(d);
+        }
+
+        let bounds = self.total_bounds();
+        if bounds.is_valid() {
+            let center = bounds.center();
+            if let Some(ref mut g) = self.b_cu_data {
+                let axis = self.config.b_cu.mirror_axis;
+                if axis != MirrorAxis::None {
+                    let r = if axis == MirrorAxis::X { center.y } else { center.x };
+                    *g = mirror_geometry(g, axis, r);
+                }
+            }
+            if let Some(ref mut g) = self.edge_cuts_data {
+                let axis = self.config.edge_cuts.mirror_axis;
+                if axis != MirrorAxis::None {
+                    let r = if axis == MirrorAxis::X { center.y } else { center.x };
+                    *g = mirror_geometry(g, axis, r);
+                }
+            }
+            if let Some(ref mut d) = self.drill_data {
+                let axis = self.config.drill.mirror_axis;
+                if axis != MirrorAxis::None {
+                    let r = if axis == MirrorAxis::X { center.y } else { center.x };
+                    *d = mirror_drill_data(d, axis, r);
+                }
+            }
+
+            if self.config.zero_origin_on_load {
+                let shifted = self.shift_origin_to_zero();
+                if let Some(msg) = shifted {
+                    logs.push(msg);
+                }
+            }
+        }
+
+        let regen_logs = self.regenerate_all();
+        logs.extend(regen_logs);
+        Ok(logs)
+    }
+
+    /// 全レイヤーのツールパス・DRC・統計を再計算する
+    pub fn regenerate_all(&mut self) -> Vec<String> {
+        let mut logs = Vec::new();
+
+        if let Some(ref g) = self.b_cu_data {
+            let gen = ToolpathGenerator::new(self.config.b_cu.tool_diameter);
+            self.b_cu_toolpaths = gen.generate_isolation_toolpaths(
+                g,
+                self.config.b_cu.isolation_passes,
+                self.config.b_cu.isolation_overlap,
+                self.config.b_cu.optimize_toolpath,
+            );
+            logs.push(format!("B_Cu パス生成: {} ループ", self.b_cu_toolpaths.len()));
+            if self.config.b_cu.drc_enabled {
+                let report = gen.run_drc(g, self.config.b_cu.drc_min_trace_width);
+                self.drc_report = Some(report);
+            } else {
+                self.drc_report = None;
+            }
+        } else {
+            self.b_cu_toolpaths.clear();
+            self.drc_report = None;
+        }
+
+        if let Some(ref g) = self.edge_cuts_data {
+            let gen = ToolpathGenerator::new(self.config.edge_cuts.tool_diameter);
+            self.edge_toolpaths = gen.generate_edge_cuts_toolpaths_with_options(
+                g,
+                self.config.edge_cuts.edge_cut_mode,
+                self.config.edge_cuts.edge_margin,
+                self.config.edge_cuts.edge_gap_mode,
+                self.config.edge_cuts.edge_gap_size,
+                self.config.edge_cuts.optimize_toolpath,
+            );
+            logs.push(format!("Edge_Cuts パス生成: {} パス", self.edge_toolpaths.len()));
+        } else {
+            self.edge_toolpaths.clear();
+        }
+
+        if let Some(ref d) = self.drill_data {
+            if self.config.drill.optimize_toolpath {
+                let (ordered, orig, opt) = ToolpathGenerator::optimize_drill_holes(d);
+                self.drill_ordered_holes = ordered;
+                if orig > 0.0 {
+                    let pct = ((orig - opt) / orig) * 100.0;
+                    logs.push(format!("Drill 最適化: {:.1}mm -> {:.1}mm ({:.1}% 削減)", orig, opt, pct));
+                }
+            } else {
+                self.drill_ordered_holes = d.holes.clone();
+            }
+
+            if self.config.drill.mill_holes {
+                let gen = ToolpathGenerator::new(self.config.drill.tool_diameter);
+                let (plunge, mill_paths) =
+                    gen.split_and_generate_mill_holes(&self.drill_ordered_holes);
+                self.drill_plunge_holes = plunge;
+                self.drill_mill_toolpaths = mill_paths;
+            } else {
+                self.drill_plunge_holes = self.drill_ordered_holes.clone();
+                self.drill_mill_toolpaths.clear();
+            }
+        } else {
+            self.drill_ordered_holes.clear();
+            self.drill_plunge_holes.clear();
+            self.drill_mill_toolpaths.clear();
+        }
+
+        self.update_stats();
+        logs
+    }
+
+    /// DRCチェックを実行する
+    pub fn run_drc(
+        &mut self,
+        tool_diameter: Option<f64>,
+        min_trace_width: Option<f64>,
+    ) -> Result<DrcSummary, String> {
+        let g = self
+            .b_cu_data
+            .as_ref()
+            .ok_or_else(|| "B_Cu データが読み込まれていません".to_string())?;
+        let td = tool_diameter.unwrap_or(self.config.b_cu.tool_diameter);
+        let min_w = min_trace_width.unwrap_or(self.config.b_cu.drc_min_trace_width);
+        let gen = ToolpathGenerator::new(td);
+        let report = gen.run_drc(g, min_w);
+        let summary = DrcSummary::from_report(&report);
+        self.drc_report = Some(report);
+        Ok(summary)
+    }
+
+    /// レイヤー設定を部分更新し、ツールパスを再生成する
+    pub fn update_layer_config(
+        &mut self,
+        layer: &str,
+        patch: Value,
+    ) -> Result<LayerConfig, String> {
+        let patch_obj = patch
+            .as_object()
+            .ok_or_else(|| "patch は JSON オブジェクトである必要があります".to_string())?;
+
+        let target = match layer.to_ascii_lowercase().as_str() {
+            "b_cu" | "bcu" => &mut self.config.b_cu,
+            "edge_cuts" | "edge" => &mut self.config.edge_cuts,
+            "drill" => &mut self.config.drill,
+            _ => return Err(format!("未知のレイヤー名です: {} (b_cu / edge_cuts / drill)", layer)),
+        };
+
+        let mut current_val = serde_json::to_value(&*target)
+            .map_err(|e| format!("設定のシリアライズに失敗しました: {}", e))?;
+        if let Some(obj) = current_val.as_object_mut() {
+            for (k, v) in patch_obj {
+                obj.insert(k.clone(), v.clone());
+            }
+        }
+        let updated: LayerConfig = serde_json::from_value(current_val)
+            .map_err(|e| format!("設定値の形式が不正です: {}", e))?;
+        *target = updated.clone();
+        self.regenerate_all();
+        Ok(updated)
+    }
+
+    /// 登録済みプリセットを適用する
+    pub fn apply_preset(&mut self, preset_name: &str) -> Result<LayerConfig, String> {
+        let preset = self
+            .config
+            .presets
+            .iter()
+            .find(|p| p.name == preset_name)
+            .cloned()
+            .ok_or_else(|| format!("プリセット '{}' が見つかりません", preset_name))?;
+
+        let updated = match preset.target_layer.to_ascii_lowercase().as_str() {
+            "b_cu" | "bcu" => {
+                self.config.b_cu.apply_preset(&preset);
+                self.config.b_cu.clone()
+            }
+            "edge_cuts" | "edge" => {
+                self.config.edge_cuts.apply_preset(&preset);
+                self.config.edge_cuts.clone()
+            }
+            "drill" => {
+                self.config.drill.apply_preset(&preset);
+                self.config.drill.clone()
+            }
+            _ => return Err(format!("プリセットの target_layer が不正です: {}", preset.target_layer)),
+        };
+        self.regenerate_all();
+        Ok(updated)
+    }
+
+    /// 現在のプロジェクト状態サマリーを取得する
+    pub fn get_state(&self) -> ProjectStateSummary {
+        let b = self.total_bounds();
+        let bounds = if b.is_valid() {
+            Some(BoundsSummary {
+                min_x: b.min_x,
+                min_y: b.min_y,
+                max_x: b.max_x,
+                max_y: b.max_y,
+                width: b.width(),
+                height: b.height(),
+            })
+        } else {
+            None
+        };
+
+        ProjectStateSummary {
+            config: self.config.clone(),
+            bounds,
+            b_cu_loaded: self.b_cu_data.is_some(),
+            edge_cuts_loaded: self.edge_cuts_data.is_some(),
+            drill_loaded: self.drill_data.is_some(),
+            b_cu_toolpath_count: self.b_cu_toolpaths.len(),
+            edge_toolpath_count: self.edge_toolpaths.len(),
+            drill_hole_count: self.drill_ordered_holes.len(),
+            drc: self.drc_report.as_ref().map(DrcSummary::from_report),
+            b_cu_stats: GCodeStatsSummary::from(&self.b_cu_stats),
+            edge_stats: GCodeStatsSummary::from(&self.edge_stats),
+            drill_stats: GCodeStatsSummary::from(&self.drill_stats),
+            preset_names: self.config.presets.iter().map(|p| p.name.clone()).collect(),
+        }
+    }
+
+    /// 指定レイヤーのGコードを生成し、必要ならファイルに保存する
+    pub fn generate_gcode(
+        &self,
+        layer: &str,
+        output_path: Option<&str>,
+    ) -> Result<GCodeOutputSummary, String> {
+        let lines = self.build_gcode_lines(layer)?;
+        if let Some(path) = output_path {
+            GCodeGenerator::save_to_file(&lines, path)?;
+        }
+        let (_, stats) = parse_gcode_for_sim(&lines);
+        Ok(GCodeOutputSummary {
+            layer: layer.to_string(),
+            line_count: lines.len(),
+            output_path: output_path.map(|s| s.to_string()),
+            stats: GCodeStatsSummary::from(&stats),
+        })
+    }
+
+    fn build_gcode_lines(&self, layer: &str) -> Result<Vec<String>, String> {
+        let normalized = layer.to_ascii_lowercase();
+        let cfg = match normalized.as_str() {
+            "b_cu" | "bcu" => &self.config.b_cu,
+            "edge_cuts" | "edge" => &self.config.edge_cuts,
+            "drill" => &self.config.drill,
+            _ => return Err(format!("未知のレイヤー名です: {} (b_cu / edge_cuts / drill)", layer)),
+        };
+
+        let settings = GCodeSettings {
+            feed_rate: cfg.feed_rate,
+            rapid_feed_rate: cfg.rapid_feed_rate,
+            plunge_feed_rate: cfg.plunge_feed_rate,
+            travel_z: cfg.travel_z,
+            safe_z: cfg.safe_z,
+            cut_z: cfg.cut_depth,
+            pass_depth: cfg.pass_depth,
+            spindle_speed: cfg.spindle_speed,
+        };
+        let gen = GCodeGenerator::new(settings);
+
+        match normalized.as_str() {
+            "b_cu" | "bcu" => {
+                if self.b_cu_toolpaths.is_empty() {
+                    return Err("B_Cu のツールパスがありません。先にファイルを読み込んでください。".to_string());
+                }
+                Ok(gen.generate_paths_gcode(&self.b_cu_toolpaths, 0.005))
+            }
+            "edge_cuts" | "edge" => {
+                if self.edge_toolpaths.is_empty() {
+                    return Err("Edge_Cuts のツールパスがありません。先にファイルを読み込んでください。".to_string());
+                }
+                Ok(gen.generate_paths_gcode(&self.edge_toolpaths, 0.005))
+            }
+            "drill" => {
+                let d = self
+                    .drill_data
+                    .as_ref()
+                    .ok_or_else(|| "Drill データがありません。先にファイルを読み込んでください。".to_string())?;
+                if cfg.mill_holes {
+                    Ok(gen.generate_drill_and_mill_gcode(
+                        &self.drill_plunge_holes,
+                        &d.slots,
+                        &self.drill_mill_toolpaths,
+                    ))
+                } else {
+                    Ok(gen.generate_drill_gcode(&self.drill_ordered_holes, &d.slots))
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn update_stats(&mut self) {
+        self.b_cu_stats = if self.config.b_cu.enabled {
+            self.build_gcode_lines("b_cu")
+                .map(|lines| parse_gcode_for_sim(&lines).1)
+                .unwrap_or_default()
+        } else {
+            GCodeStats::default()
+        };
+        self.edge_stats = if self.config.edge_cuts.enabled {
+            self.build_gcode_lines("edge_cuts")
+                .map(|lines| parse_gcode_for_sim(&lines).1)
+                .unwrap_or_default()
+        } else {
+            GCodeStats::default()
+        };
+        self.drill_stats = if self.config.drill.enabled {
+            self.build_gcode_lines("drill")
+                .map(|lines| parse_gcode_for_sim(&lines).1)
+                .unwrap_or_default()
+        } else {
+            GCodeStats::default()
+        };
+    }
+
+    fn total_bounds(&self) -> Bounds {
+        let mut bounds = Bounds::empty();
+        if let Some(ref g) = self.b_cu_data {
+            bounds.merge(&g.bounds());
+        }
+        if let Some(ref g) = self.edge_cuts_data {
+            bounds.merge(&g.bounds());
+        }
+        if let Some(ref d) = self.drill_data {
+            bounds.merge(&d.bounds());
+        }
+        bounds
+    }
+
+    fn shift_origin_to_zero(&mut self) -> Option<String> {
+        let bounds = self.total_bounds();
+        if !bounds.is_valid() {
+            return None;
+        }
+        let dx = -bounds.min_x;
+        let dy = -bounds.min_y;
+        if dx.abs() < 1e-6 && dy.abs() < 1e-6 {
+            return None;
+        }
+        if let Some(ref mut g) = self.b_cu_data {
+            g.translate(dx, dy);
+        }
+        if let Some(ref mut g) = self.edge_cuts_data {
+            g.translate(dx, dy);
+        }
+        if let Some(ref mut d) = self.drill_data {
+            d.translate(dx, dy);
+        }
+        Some(format!("原点を左下に移動しました (dx={:.2}, dy={:.2})", dx, dy))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn test_update_layer_config_and_get_state() {
+        let mut engine = CamEngine::new(AppProjectConfig::default());
+        let updated = engine
+            .update_layer_config(
+                "b_cu",
+                json!({
+                    "tool_diameter": 0.25,
+                    "isolation_passes": 3
+                }),
+            )
+            .expect("レイヤー設定の部分更新に成功すること");
+
+        assert!((updated.tool_diameter - 0.25).abs() < 1e-6);
+        assert_eq!(updated.isolation_passes, 3);
+
+        let state = engine.get_state();
+        assert!((state.config.b_cu.tool_diameter - 0.25).abs() < 1e-6);
+        assert_eq!(state.config.b_cu.isolation_passes, 3);
+        assert!(!state.preset_names.is_empty());
+    }
+
+    #[test]
+    fn test_apply_preset() {
+        let mut engine = CamEngine::new(AppProjectConfig::default());
+        let preset_name = engine.config.presets[1].name.clone();
+        let expected_td = engine.config.presets[1].tool_diameter;
+
+        let applied = engine
+            .apply_preset(&preset_name)
+            .expect("プリセット適用に成功すること");
+        assert!((applied.tool_diameter - expected_td).abs() < 1e-6);
+    }
+}

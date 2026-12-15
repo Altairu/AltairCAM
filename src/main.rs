@@ -1,8 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod config;
-mod core;
-mod gcode;
+pub use altair_cam::{config, core, gcode};
 mod ui;
 mod updater;
 

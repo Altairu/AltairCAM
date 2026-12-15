@@ -1,13 +1,21 @@
 [package]
 name = "altair_cam"
-version = "2.1.0"
+version = "2.2.0"
 edition = "2021"
 description = "PCB CNC CAM Software"
 authors = ["Altairu"]
 
+[lib]
+name = "altair_cam"
+path = "src/lib.rs"
+
 [[bin]]
 name = "AltairCAM"
 path = "src/main.rs"
+
+[[bin]]
+name = "altaircam-cli"
+path = "src/bin/altaircam_cli.rs"
 
 [dependencies]
 eframe = "0.37.0"

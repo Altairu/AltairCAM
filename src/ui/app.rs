@@ -5,6 +5,7 @@ use std::thread;
 
 use eframe::egui;
 
+use altair_cam::ai::AiAction;
 use crate::config::{AppProjectConfig, EdgeCutMode, EdgeGapMode, LayerConfig, ToolPreset};
 use crate::core::excellon::ExcellonParser;
 use crate::core::geometry::{Bounds, DrillData, DrillHole, Geometry, Point2, Toolpath};
@@ -12,6 +13,7 @@ use crate::core::gerber::GerberParser;
 use crate::core::mirror::{mirror_drill_data, mirror_geometry, MirrorAxis};
 use crate::core::toolpath::{DrcReport, ToolpathGenerator};
 use crate::gcode::generator::{parse_gcode_for_sim, GCodeGenerator, GCodeSettings, GCodeStats};
+use crate::ui::chat_panel::{render_chat_panel, ChatPanelState};
 use crate::ui::dialogs::{self, DialogsState, HelpTab};
 use crate::ui::preview_2d::{Preview2DParams, Preview2DState};
 use crate::ui::preview_3d::Preview3DState;
@@ -71,6 +73,7 @@ pub struct AltairCamApp {
     // ログとダイアログ
     logs: Vec<String>,
     dialogs: DialogsState,
+    chat_panel: ChatPanelState,
     update_dialog: Option<UpdateInfo>,
     update_status_text: Option<String>,
     update_rx: Option<Receiver<UpdateMessage>>,
@@ -107,6 +110,7 @@ impl AltairCamApp {
             simulator: SimulatorState::default(),
             logs: vec![format!("AltairCAM v{} を起動しました。", env!("APP_VERSION"))],
             dialogs: DialogsState::default(),
+            chat_panel: ChatPanelState::default(),
             update_dialog: None,
             update_status_text: None,
             update_rx: None,
@@ -131,6 +135,96 @@ impl AltairCamApp {
     fn save_default_config(&self) {
         if let Some(path) = AppProjectConfig::default_config_path() {
             let _ = self.config.save_to_file(path);
+        }
+    }
+
+    fn build_ai_context_json(&self) -> String {
+        let b = self.total_bounds();
+        let bounds_val = if b.is_valid() {
+            serde_json::json!({
+                "width_mm": b.width(),
+                "height_mm": b.height(),
+                "min_x": b.min_x,
+                "min_y": b.min_y,
+                "max_x": b.max_x,
+                "max_y": b.max_y,
+            })
+        } else {
+            serde_json::Value::Null
+        };
+        let drc_val = self.drc_report.as_ref().map(|r| {
+            serde_json::json!({
+                "min_trace_width_mm": r.min_trace_width_mm,
+                "min_clearance_mm": r.min_clearance_mm,
+                "uncut_bridges_count": r.uncut_bridges.len(),
+                "narrow_traces_count": r.narrow_traces.len(),
+            })
+        });
+        serde_json::to_string_pretty(&serde_json::json!({
+            "config": self.config,
+            "bounds": bounds_val,
+            "b_cu_loaded": self.b_cu_data.is_some(),
+            "edge_cuts_loaded": self.edge_cuts_data.is_some(),
+            "drill_loaded": self.drill_data.is_some(),
+            "drc": drc_val,
+        }))
+        .unwrap_or_else(|_| "{}".to_string())
+    }
+
+    fn apply_ai_actions(&mut self, actions: Vec<AiAction>) {
+        if actions.is_empty() {
+            return;
+        }
+        let mut changed = false;
+        for action in actions {
+            match action {
+                AiAction::UpdateLayerConfig { layer, patch } => {
+                    if let Some(patch_obj) = patch.as_object() {
+                        let target = match layer.to_ascii_lowercase().as_str() {
+                            "b_cu" | "bcu" => Some(&mut self.config.b_cu),
+                            "edge_cuts" | "edge" => Some(&mut self.config.edge_cuts),
+                            "drill" => Some(&mut self.config.drill),
+                            _ => None,
+                        };
+                        if let Some(target_cfg) = target {
+                            if let Ok(mut val) = serde_json::to_value(&*target_cfg) {
+                                if let Some(obj) = val.as_object_mut() {
+                                    for (k, v) in patch_obj {
+                                        obj.insert(k.clone(), v.clone());
+                                    }
+                                }
+                                if let Ok(updated) = serde_json::from_value::<LayerConfig>(val) {
+                                    *target_cfg = updated;
+                                    self.log(format!("AI により {} の設定を更新しました", layer));
+                                    changed = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                AiAction::ApplyPreset { preset_name } => {
+                    if let Some(preset) = self
+                        .config
+                        .presets
+                        .iter()
+                        .find(|p| p.name == preset_name)
+                        .cloned()
+                    {
+                        match preset.target_layer.to_ascii_lowercase().as_str() {
+                            "b_cu" | "bcu" => self.config.b_cu.apply_preset(&preset),
+                            "edge_cuts" | "edge" => self.config.edge_cuts.apply_preset(&preset),
+                            "drill" => self.config.drill.apply_preset(&preset),
+                            _ => {}
+                        }
+                        self.log(format!("AI によりプリセット '{}' を適用しました", preset_name));
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if changed {
+            self.regenerate_all_toolpaths();
+            self.save_default_config();
         }
     }
 
@@ -785,12 +879,22 @@ impl eframe::App for AltairCamApp {
                     });
             });
 
+        // 右側 AI チャットパネル
+        if self.chat_panel.open {
+            let ctx_json = self.build_ai_context_json();
+            let actions = render_chat_panel(ui, &mut self.chat_panel, &ctx_json);
+            self.apply_ai_actions(actions);
+        }
+
         // 右パネル（プレビュー・シミュレーター）
         egui::CentralPanel::default().show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.active_view_tab, ViewTab::Preview2D, "2D プレビュー");
                 ui.selectable_value(&mut self.active_view_tab, ViewTab::Preview3D, "3D ビュー");
                 ui.selectable_value(&mut self.active_view_tab, ViewTab::Simulation, "切削シミュレーション");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.toggle_value(&mut self.chat_panel.open, "AI チャット");
+                });
             });
             ui.separator();
 

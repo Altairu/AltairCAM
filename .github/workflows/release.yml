@@ -26,10 +26,14 @@ jobs:
 
       - name: Prepare release asset
         shell: pwsh
-        run: Copy-Item target\release\AltairCAM.exe AltairCAM-windows-x86_64.exe
+        run: |
+          Copy-Item target\release\AltairCAM.exe AltairCAM-windows-x86_64.exe
+          Copy-Item target\release\altaircam-cli.exe altaircam-cli-windows-x86_64.exe
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: AltairCAM-windows-x86_64.exe
+          files: |
+            AltairCAM-windows-x86_64.exe
+            altaircam-cli-windows-x86_64.exe
           generate_release_notes: true

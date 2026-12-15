@@ -23,6 +23,7 @@ pub enum HelpTab {
     BasicUsage,
     Parameters,
     FileFormat,
+    AiAndMcp,
 }
 
 /// ライセンス・権利情報ダイアログのタブ
@@ -325,6 +326,11 @@ fn render_help_dialog(ctx: &egui::Context, dialogs: &mut DialogsState) {
                     HelpTab::FileFormat,
                     "対応ファイル / KiCad出力",
                 );
+                ui.selectable_value(
+                    &mut dialogs.help_tab,
+                    HelpTab::AiAndMcp,
+                    "AIチャット / CLI・MCP",
+                );
             });
             ui.separator();
 
@@ -334,6 +340,7 @@ fn render_help_dialog(ctx: &egui::Context, dialogs: &mut DialogsState) {
                     HelpTab::BasicUsage => render_help_basic_tab(ui),
                     HelpTab::Parameters => render_help_parameters_tab(ui),
                     HelpTab::FileFormat => render_help_file_tab(ui),
+                    HelpTab::AiAndMcp => render_help_ai_mcp_tab(ui),
                 });
         });
 
@@ -529,6 +536,26 @@ fn render_help_file_tab(ui: &mut egui::Ui) {
     ui.label("2. 出力フォーマットを「Gerber」にし、含めるレイヤーで「B.Cu」と「Edge.Cuts」にチェックを入れてプロットします。");
     ui.label("3. 同じダイアログ内の「ドリルファイルの生成」を開き、フォーマット「Excellon」、単位「ミリメートル」で生成します。");
     ui.label("4. 出力された各ファイルを AltairCAM の対応するタブから読み込みます。");
+}
+
+fn render_help_ai_mcp_tab(ui: &mut egui::Ui) {
+    ui.heading("GUI 内蔵 AI チャット");
+    ui.label("画面右上の「AI チャット」ボタンからアシスタントパネルを開けます。");
+    ui.label("現在の基板サイズ、DRC 結果、切削設定を共有した状態で会話でき、AI に「工具径を 0.2mm にして」などと頼むと設定とプレビューへ直接反映されます。");
+    ui.add_space(4.0);
+    ui.label("・OpenAI互換 / Ollama: OpenAI API やローカルの Ollama / LM Studio に接続できます。");
+    ui.label("・Gemini: Google AI Studio の API キーで接続できます。");
+    ui.label("・API キーはプロジェクト設定とは別のローカル専用ファイル (ai_settings.json) に保存されます。");
+
+    ui.add_space(10.0);
+    ui.heading("CLI / MCP サーバー (altaircam-cli)");
+    ui.label("同梱の altaircam-cli を使うと、コマンドライン実行や外部 AI エージェントからの MCP 連携が可能です。");
+    ui.add_space(4.0);
+    ui.label("・MCP サーバー起動: altaircam-cli mcp (stdio JSON-RPC 2.0)");
+    ui.label("・状態確認: altaircam-cli info --b-cu <path> --edge <path> --drill <path>");
+    ui.label("・Gコード出力: altaircam-cli generate --layer b_cu --output out.nc --b-cu <path>");
+    ui.add_space(4.0);
+    ui.label("公開 MCP ツール: load_files / get_project_state / run_drc / update_layer_config / apply_preset / generate_gcode");
 }
 
 /// ライセンス・権利情報ダイアログ

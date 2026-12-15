@@ -33,6 +33,8 @@ cargo build --release
 * ワーク原点合わせと基準点での反転処理
 * 2Dプレビュー（切削後イメージ表示対応） / 3D表示 / 実寸ツール幅対応Gコードシミュレーター
 * 推定加工時間の常時見積もり、工具・切削条件プリセット、設定の自動保存とプロジェクト単位での書き出し
+* GUI 内蔵 AI チャット（OpenAI 互換 / Ollama / Gemini 対応、対話による切削条件の自動設定）
+* CLI / stdio MCP サーバー (`altaircam-cli`) による外部 AI エージェント連携
 
 ## 使い方
 
@@ -44,6 +46,37 @@ cargo build --release
 * 必要に応じて原点合わせやツール径、切り込み深さを設定します。
 * 2Dプレビューとシミュレーションでパスを確認します。
 * Gコード出力からNCファイルを保存します。
+
+## AI チャット / CLI・MCP サーバー
+
+### GUI 内蔵 AI チャット
+
+画面右上の「AI チャット」ボタンからパネルを開き、OpenAI 互換 API (OpenAI / Ollama / LM Studio) または Gemini API を設定して利用できます。現在の基板サイズや DRC 結果を参照しながら切削条件を相談でき、AI からのツール呼び出しで設定変更やプリセット適用がリアルタイムにプレビューへ反映されます。
+
+### CLI / MCP サーバー (`altaircam-cli`)
+
+Releases に同梱されている `altaircam-cli` を使うと、コマンドライン操作および外部 AI エージェントとの MCP (Model Context Protocol) 連携が可能です。
+
+```bash
+# プロジェクト状態やDRC結果をJSONで取得
+altaircam-cli info --b-cu board-B_Cu.gbr --edge board-Edge_Cuts.gbr --drill board.drl
+
+# Gコードを生成して出力
+altaircam-cli generate --layer b_cu --output b_cu.nc --b-cu board-B_Cu.gbr
+```
+
+MCP クライアント（Claude Desktop 等）に登録する場合の設定例：
+
+```json
+{
+  "mcpServers": {
+    "altaircam": {
+      "command": "C:\\path\\to\\altaircam-cli.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+```
 
 ## リリース作成手順
 
