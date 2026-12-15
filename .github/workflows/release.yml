@@ -13,7 +13,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -33,9 +33,7 @@ jobs:
           Compress-Archive -Path target\release\altaircam-cli.exe -DestinationPath altaircam-cli-windows-x86_64.zip -Force
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            AltairCAM-windows-x86_64.exe
-            altaircam-cli-windows-x86_64.zip
-          generate_release_notes: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$env:GITHUB_REF_NAME" AltairCAM-windows-x86_64.exe altaircam-cli-windows-x86_64.zip --generate-notes

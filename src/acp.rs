@@ -3,7 +3,135 @@
 use crate::ai::{AiResponse, ChatMessage};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
+
+/// 既知の ACP エージェントプリセット
+#[derive(Debug, Clone, Copy)]
+pub struct AcpAgentPreset {
+    pub name: &'static str,
+    pub command: &'static str,
+    pub args: &'static str,
+    pub bin_candidates: &'static [&'static str],
+}
+
+/// PC 内で自動検出された ACP エージェント
+#[derive(Debug, Clone)]
+pub struct DetectedAcpAgent {
+    pub name: String,
+    pub command: String,
+    pub args: String,
+}
+
+const KNOWN_ACP_PRESETS: &[AcpAgentPreset] = &[
+    AcpAgentPreset {
+        name: "Google Antigravity",
+        command: "agy",
+        args: "--acp",
+        bin_candidates: &["agy", "antigravity"],
+    },
+    AcpAgentPreset {
+        name: "Gemini CLI",
+        command: "gemini",
+        args: "--experimental-acp",
+        bin_candidates: &["gemini"],
+    },
+    AcpAgentPreset {
+        name: "GitHub Copilot",
+        command: "copilot",
+        args: "--acp",
+        bin_candidates: &["copilot", "github-copilot-cli"],
+    },
+    AcpAgentPreset {
+        name: "Claude Code",
+        command: "claude-code-acp",
+        args: "",
+        bin_candidates: &["claude-code-acp", "claude"],
+    },
+    AcpAgentPreset {
+        name: "Codex CLI",
+        command: "codex",
+        args: "--acp",
+        bin_candidates: &["codex"],
+    },
+    AcpAgentPreset {
+        name: "OpenCode",
+        command: "opencode",
+        args: "acp",
+        bin_candidates: &["opencode"],
+    },
+    AcpAgentPreset {
+        name: "Goose",
+        command: "goose",
+        args: "acp",
+        bin_candidates: &["goose"],
+    },
+];
+
+/// 既知の ACP エージェントプリセット一覧を返す
+pub fn known_acp_presets() -> &'static [AcpAgentPreset] {
+    KNOWN_ACP_PRESETS
+}
+
+/// 指定ディレクトリ群から実行ファイルを検索する
+pub fn find_executable_in_dirs(dirs: &[PathBuf], bin_name: &str) -> Option<PathBuf> {
+    let extensions: &[&str] = if cfg!(target_os = "windows") {
+        &["", ".exe", ".cmd", ".bat"]
+    } else {
+        &[""]
+    };
+    for dir in dirs {
+        for ext in extensions {
+            let candidate = dir.join(format!("{}{}", bin_name, ext));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+/// PC 内にインストールされている ACP 対応エージェントを自動検索する
+pub fn discover_acp_agents() -> Vec<DetectedAcpAgent> {
+    let mut dirs = Vec::new();
+    if let Some(path_var) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path_var));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            dirs.push(PathBuf::from(appdata).join("npm"));
+        }
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            let home = PathBuf::from(profile);
+            dirs.push(home.join(".local").join("bin"));
+            dirs.push(home.join(".cargo").join("bin"));
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(home_str) = std::env::var("HOME") {
+            let home = PathBuf::from(home_str);
+            dirs.push(home.join(".local").join("bin"));
+            dirs.push(home.join(".cargo").join("bin"));
+        }
+    }
+
+    let mut found = Vec::new();
+    for preset in KNOWN_ACP_PRESETS {
+        for bin in preset.bin_candidates {
+            if let Some(path) = find_executable_in_dirs(&dirs, bin) {
+                found.push(DetectedAcpAgent {
+                    name: preset.name.to_string(),
+                    command: path.to_string_lossy().to_string(),
+                    args: preset.args.to_string(),
+                });
+                break;
+            }
+        }
+    }
+    found
+}
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -314,5 +442,29 @@ mod tests {
 
         let non_update = json!({"jsonrpc": "2.0", "id": 1, "result": {}});
         assert_eq!(extract_acp_update_text(&non_update), None);
+    }
+
+    #[test]
+    fn test_known_acp_presets_and_find_executable() {
+        let presets = known_acp_presets();
+        assert!(presets.len() >= 7);
+        assert!(presets.iter().any(|p| p.name == "Google Antigravity"));
+        assert!(presets.iter().any(|p| p.name == "GitHub Copilot"));
+
+        let tmp_dir = std::env::temp_dir().join(format!("altaircam_acp_test_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp_dir);
+        let dummy_name = if cfg!(target_os = "windows") {
+            "dummy_agent.exe"
+        } else {
+            "dummy_agent"
+        };
+        let dummy_path = tmp_dir.join(dummy_name);
+        std::fs::write(&dummy_path, b"").unwrap();
+
+        let found = find_executable_in_dirs(&[tmp_dir.clone()], "dummy_agent");
+        assert_eq!(found, Some(dummy_path.clone()));
+
+        let _ = std::fs::remove_file(&dummy_path);
+        let _ = std::fs::remove_dir(&tmp_dir);
     }
 }

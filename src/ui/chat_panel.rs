@@ -1,5 +1,6 @@
 //! GUI 内蔵 AI チャットパネル
 
+use altair_cam::acp::{discover_acp_agents, known_acp_presets, DetectedAcpAgent};
 use altair_cam::ai::{send_chat_message, AiAction, AiProviderKind, AiResponse, AiSettings, ChatMessage};
 use eframe::egui;
 use std::sync::mpsc;
@@ -16,6 +17,8 @@ pub struct ChatPanelState {
     pub rx: Option<mpsc::Receiver<Result<AiResponse, String>>>,
     pub last_error: Option<String>,
     pub settings_status: Option<String>,
+    pub detected_acp_agents: Vec<DetectedAcpAgent>,
+    pub acp_scanned: bool,
 }
 
 impl Default for ChatPanelState {
@@ -33,6 +36,8 @@ impl Default for ChatPanelState {
             rx: None,
             last_error: None,
             settings_status: None,
+            detected_acp_agents: Vec::new(),
+            acp_scanned: false,
         }
     }
 }
@@ -160,15 +165,37 @@ pub fn render_chat_panel(
                         );
                     }
                     if state.settings.provider == AiProviderKind::Acp {
+                        if !state.acp_scanned {
+                            state.detected_acp_agents = discover_acp_agents();
+                            state.acp_scanned = true;
+                        }
+                        ui.horizontal(|ui| {
+                            if ui.button("PC内を自動検索").clicked() {
+                                state.detected_acp_agents = discover_acp_agents();
+                                state.acp_scanned = true;
+                            }
+                            ui.small(format!("{} 件検出", state.detected_acp_agents.len()));
+                        });
+                        if !state.detected_acp_agents.is_empty() {
+                            ui.label("検出済み (クリックで適用):");
+                            ui.horizontal_wrapped(|ui| {
+                                for agent in &state.detected_acp_agents {
+                                    let selected = state.settings.acp_command == agent.command;
+                                    if ui.selectable_label(selected, &agent.name).clicked() {
+                                        state.settings.acp_command = agent.command.clone();
+                                        state.settings.acp_args = agent.args.clone();
+                                    }
+                                }
+                            });
+                        }
                         ui.label("プリセット:");
                         ui.horizontal_wrapped(|ui| {
-                            if ui.button("Gemini CLI").clicked() {
-                                state.settings.acp_command = "gemini".to_string();
-                                state.settings.acp_args = "--experimental-acp".to_string();
-                            }
-                            if ui.button("Claude Code").clicked() {
-                                state.settings.acp_command = "claude-code-acp".to_string();
-                                state.settings.acp_args = String::new();
+                            for preset in known_acp_presets() {
+                                let selected = state.settings.acp_command == preset.command;
+                                if ui.selectable_label(selected, preset.name).clicked() {
+                                    state.settings.acp_command = preset.command.to_string();
+                                    state.settings.acp_args = preset.args.to_string();
+                                }
                             }
                         });
                         ui.label("コマンド:");
