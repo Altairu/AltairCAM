@@ -92,11 +92,17 @@ fn fetch_latest_from_api(current_str: &str, current_ver: &Version) -> Result<Opt
         return Ok(None);
     }
 
-    // Windows用の .exe アセットを探す
+    // Windows用の .exe アセットを探す（AltairCAM-windows-x86_64.exe を優先し、CLIバイナリを除外）
     let exe_asset = release
         .assets
         .iter()
-        .find(|a| a.name.to_lowercase().ends_with(".exe"));
+        .find(|a| a.name.eq_ignore_ascii_case(WINDOWS_ASSET_NAME))
+        .or_else(|| {
+            release.assets.iter().find(|a| {
+                let lower = a.name.to_lowercase();
+                lower.ends_with(".exe") && !lower.contains("cli")
+            })
+        });
 
     Ok(Some(UpdateInfo {
         current_version: current_str.to_string(),
