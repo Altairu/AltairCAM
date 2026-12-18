@@ -210,14 +210,20 @@ impl Preview2DState {
             }
         }
 
+        let dark = ui.visuals().dark_mode;
+        let bg_color = if dark {
+            egui::Color32::from_rgb(24, 27, 32)
+        } else {
+            egui::Color32::from_rgb(248, 249, 250)
+        };
         let painter = ui.painter_at(rect);
 
-        // 背景（落ち着いたオフホワイト）
-        painter.rect_filled(rect, 0.0, egui::Color32::from_rgb(248, 249, 250));
+        // 背景
+        painter.rect_filled(rect, 0.0, bg_color);
 
         // グリッド描画
         if self.show_grid {
-            self.draw_grid(&painter, rect, center);
+            self.draw_grid(&painter, rect, center, dark);
         }
 
         // 切削後イメージモード時の基板下地（外形パスの外側まで余白を含めた生基板プレート）
@@ -274,7 +280,7 @@ impl Preview2DState {
                     geo,
                     &self.b_cu_cache.polys,
                     egui::Color32::from_rgb(184, 92, 42),
-                    egui::Color32::from_rgb(248, 249, 250),
+                    bg_color,
                 );
             }
         }
@@ -289,7 +295,7 @@ impl Preview2DState {
                     geo,
                     &self.edge_cuts_cache.polys,
                     egui::Color32::from_rgb(200, 140, 20),
-                    egui::Color32::from_rgb(248, 249, 250),
+                    bg_color,
                 );
             }
         }
@@ -464,7 +470,7 @@ impl Preview2DState {
         }
     }
 
-    fn draw_grid(&self, painter: &egui::Painter, rect: egui::Rect, center: egui::Pos2) {
+    fn draw_grid(&self, painter: &egui::Painter, rect: egui::Rect, center: egui::Pos2, dark: bool) {
         // 画面上で約40px以上の間隔になるような10のべき乗/5の倍数ステップを選ぶ
         let min_world_step = (40.0 / self.zoom) as f64;
         let candidates = [0.1, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0];
@@ -482,7 +488,11 @@ impl Preview2DState {
         let min_y = tl.y.min(br.y);
         let max_y = tl.y.max(br.y);
 
-        let grid_color = egui::Color32::from_rgb(225, 228, 232);
+        let grid_color = if dark {
+            egui::Color32::from_rgb(46, 51, 60)
+        } else {
+            egui::Color32::from_rgb(225, 228, 232)
+        };
         let stroke = egui::Stroke::new(1.0, grid_color);
 
         let start_x = (min_x / step).floor() as i64;

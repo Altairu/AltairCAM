@@ -338,8 +338,15 @@ pub fn render_chat_panel(
                     for msg in &state.messages {
                         let is_user = msg.role == "user";
                         let header = if is_user { "あなた" } else { "AI" };
+                        let dark = ui.visuals().dark_mode;
                         let fill = if is_user {
-                            egui::Color32::from_rgb(230, 240, 255)
+                            if dark {
+                                egui::Color32::from_rgb(38, 58, 86)
+                            } else {
+                                egui::Color32::from_rgb(230, 240, 255)
+                            }
+                        } else if dark {
+                            egui::Color32::from_rgb(44, 47, 54)
                         } else {
                             egui::Color32::from_rgb(242, 242, 242)
                         };

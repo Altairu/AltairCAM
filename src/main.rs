@@ -44,17 +44,6 @@ fn setup_japanese_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-/// 落ち着いたシンプルなライトテーマを設定する
-fn setup_clean_style(ctx: &egui::Context) {
-    let mut visuals = egui::Visuals::light();
-    visuals.window_corner_radius = egui::CornerRadius::same(4);
-    visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(3);
-    visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(3);
-    visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(3);
-    visuals.widgets.active.corner_radius = egui::CornerRadius::same(3);
-    ctx.set_visuals(visuals);
-}
-
 /// 埋め込みアイコンを読み込む
 fn load_app_icon() -> Option<egui::IconData> {
     let bytes = include_bytes!("../AltairCAM.ico");
@@ -90,7 +79,7 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(|cc| {
             setup_japanese_fonts(&cc.egui_ctx);
-            setup_clean_style(&cc.egui_ctx);
+            ui::apply_theme(&cc.egui_ctx, config::ThemeMode::Light);
             Ok(Box::new(AltairCamApp::new(cc)))
         }),
     )

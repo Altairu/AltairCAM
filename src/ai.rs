@@ -195,7 +195,8 @@ fn send_openai_compatible(
         ]
     });
 
-    let mut req = ureq::post(&url).header("Content-Type", "application/json");
+    let agent = crate::http_client::agent()?;
+    let mut req = agent.post(&url).header("Content-Type", "application/json");
     if !settings.api_key.trim().is_empty() {
         req = req.header("Authorization", &format!("Bearer {}", settings.api_key.trim()));
     }
@@ -325,7 +326,9 @@ fn send_gemini(
         }]
     });
 
-    let mut resp = ureq::post(&url)
+    let agent = crate::http_client::agent()?;
+    let mut resp = agent
+        .post(&url)
         .header("Content-Type", "application/json")
         .send_json(&body)
         .map_err(|e| format!("Gemini API通信エラー: {}", e))?;

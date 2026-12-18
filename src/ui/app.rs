@@ -7,7 +7,7 @@ use eframe::egui;
 
 use altair_cam::ai::AiAction;
 use altair_cam::engine::CamEngine;
-use crate::config::{AppProjectConfig, EdgeCutMode, EdgeGapMode, LayerConfig, ToolPreset};
+use crate::config::{AppProjectConfig, EdgeCutMode, EdgeGapMode, LayerConfig, ThemeMode, ToolPreset};
 use crate::core::geometry::Point2;
 use crate::core::mirror::MirrorAxis;
 use crate::gcode::generator::GCodeGenerator;
@@ -96,6 +96,9 @@ impl AltairCamApp {
             updating_in_progress: false,
             splash: SplashState::new(),
         };
+
+        crate::ui::apply_theme(&cc.egui_ctx, app.engine.config.theme);
+        altair_cam::http_client::set_global_proxy_config(app.engine.config.proxy.clone());
 
         if app.engine.config.auto_check_updates {
             app.start_update_check(false, cc.egui_ctx.clone());
@@ -330,6 +333,10 @@ impl eframe::App for AltairCamApp {
                             match AppProjectConfig::load_from_file(&path) {
                                 Ok(cfg) => {
                                     self.engine.config = cfg;
+                                    crate::ui::apply_theme(&ctx, self.engine.config.theme);
+                                    altair_cam::http_client::set_global_proxy_config(
+                                        self.engine.config.proxy.clone(),
+                                    );
                                     self.log(format!("設定読込: {}", path.display()));
                                     self.load_all_files();
                                 }
@@ -354,6 +361,23 @@ impl eframe::App for AltairCamApp {
                     }
                     if ui.button("Gコードをフォルダへ一括出力...").clicked() {
                         self.export_all_gcodes_to_folder();
+                        ui.close();
+                    }
+                });
+
+                ui.menu_button("設定", |ui| {
+                    let mut is_dark = self.engine.config.theme == ThemeMode::Dark;
+                    if ui.checkbox(&mut is_dark, "ダークモード").changed() {
+                        self.engine.config.theme = if is_dark {
+                            ThemeMode::Dark
+                        } else {
+                            ThemeMode::Light
+                        };
+                        crate::ui::apply_theme(&ctx, self.engine.config.theme);
+                        self.save_default_config();
+                    }
+                    if ui.button("プロキシ設定...").clicked() {
+                        self.dialogs.show_proxy_settings = true;
                         ui.close();
                     }
                 });
@@ -547,6 +571,18 @@ impl eframe::App for AltairCamApp {
                 ui.selectable_value(&mut self.active_view_tab, ViewTab::Simulation, "切削シミュレーション");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.toggle_value(&mut self.chat_panel.open, "AI チャット (プレリリース)");
+                    let theme_label = match self.engine.config.theme {
+                        ThemeMode::Dark => "ライト表示",
+                        ThemeMode::Light => "ダーク表示",
+                    };
+                    if ui.button(theme_label).clicked() {
+                        self.engine.config.theme = match self.engine.config.theme {
+                            ThemeMode::Dark => ThemeMode::Light,
+                            ThemeMode::Light => ThemeMode::Dark,
+                        };
+                        crate::ui::apply_theme(&ctx, self.engine.config.theme);
+                        self.save_default_config();
+                    }
                 });
             });
             ui.separator();
@@ -769,15 +805,23 @@ impl AltairCamApp {
                     .unwrap_or_else(|| "---".to_string());
                 ui.label(format!("最小パターン幅: {} / 最小クリアランス: {}", width_str, clear_str));
 
+                let dark = ui.visuals().dark_mode;
                 if rep.uncut_bridges.is_empty() && rep.narrow_traces.is_empty() {
-                    ui.colored_label(
-                        egui::Color32::from_rgb(20, 130, 60),
-                        "問題なし（現在のツール径で加工可能です）",
-                    );
+                    let ok_color = if dark {
+                        egui::Color32::from_rgb(90, 200, 120)
+                    } else {
+                        egui::Color32::from_rgb(20, 130, 60)
+                    };
+                    ui.colored_label(ok_color, "問題なし（現在のツール径で加工可能です）");
                 } else {
                     if !rep.uncut_bridges.is_empty() {
+                        let err_color = if dark {
+                            egui::Color32::from_rgb(245, 95, 95)
+                        } else {
+                            egui::Color32::from_rgb(200, 40, 40)
+                        };
                         ui.colored_label(
-                            egui::Color32::from_rgb(200, 40, 40),
+                            err_color,
                             format!(
                                 "加工不能箇所 (ツール径不足): {} 箇所",
                                 rep.uncut_bridges.len()
@@ -785,8 +829,13 @@ impl AltairCamApp {
                         );
                     }
                     if !rep.narrow_traces.is_empty() {
+                        let warn_color = if dark {
+                            egui::Color32::from_rgb(245, 165, 65)
+                        } else {
+                            egui::Color32::from_rgb(200, 110, 20)
+                        };
                         ui.colored_label(
-                            egui::Color32::from_rgb(200, 110, 20),
+                            warn_color,
                             format!("基準幅未満の細線: {} 箇所", rep.narrow_traces.len()),
                         );
                     }

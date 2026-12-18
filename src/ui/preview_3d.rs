@@ -119,8 +119,14 @@ impl Preview3DState {
             }
         }
 
+        let dark = ui.visuals().dark_mode;
+        let bg_color = if dark {
+            egui::Color32::from_rgb(24, 27, 32)
+        } else {
+            egui::Color32::from_rgb(245, 246, 248)
+        };
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, egui::Color32::from_rgb(245, 246, 248));
+        painter.rect_filled(rect, 0.0, bg_color);
 
         let cw = total_bounds.center();
         let sc = rect.center();
@@ -141,7 +147,12 @@ impl Preview3DState {
                 self.project(total_bounds.min_x, total_bounds.max_y, thickness, cw, sc),
             ];
 
-            let board_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(160, 175, 160));
+            let board_stroke_color = if dark {
+                egui::Color32::from_rgb(110, 130, 115)
+            } else {
+                egui::Color32::from_rgb(160, 175, 160)
+            };
+            let board_stroke = egui::Stroke::new(1.0, board_stroke_color);
             for i in 0..4 {
                 let next = (i + 1) % 4;
                 painter.line_segment([corners[i], corners[next]], board_stroke);

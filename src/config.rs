@@ -7,6 +7,58 @@ use std::path::{Path, PathBuf};
 use crate::core::mirror::MirrorAxis;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ThemeMode {
+    Light,
+    Dark,
+}
+
+impl Default for ThemeMode {
+    fn default() -> Self {
+        Self::Light
+    }
+}
+
+/// HTTP 通信時のプロキシ設定モード
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProxyMode {
+    /// 環境変数 (ALL_PROXY / HTTPS_PROXY / HTTP_PROXY / NO_PROXY) を参照する
+    Environment,
+    /// OS のプロキシ設定を参照する（Windows インターネット設定等）
+    System,
+    /// 手動でプロキシ URL を指定する
+    Manual,
+    /// プロキシを使用せず直接接続する
+    Direct,
+}
+
+impl Default for ProxyMode {
+    fn default() -> Self {
+        Self::Environment
+    }
+}
+
+/// プロキシ設定
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProxyConfig {
+    #[serde(default)]
+    pub mode: ProxyMode,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub no_proxy: String,
+}
+
+impl Default for ProxyConfig {
+    fn default() -> Self {
+        Self {
+            mode: ProxyMode::Environment,
+            url: String::new(),
+            no_proxy: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EdgeCutMode {
     Outside, // 外側カット（基板寸法を維持）
     Inside,  // 内側カット
@@ -204,16 +256,16 @@ impl LayerConfig {
             name: "B_Cu".to_string(),
             filepath: String::new(),
             enabled: true,
-            mirror_axis: MirrorAxis::None,
+            mirror_axis: MirrorAxis::X,
             tool_diameter: 0.1,
-            cut_depth: -0.05,
+            cut_depth: -0.1,
             pass_depth: 0.0,
-            feed_rate: 100.0,
+            feed_rate: 120.0,
             safe_z: 5.0,
             travel_z: 2.0,
             rapid_feed_rate: 500.0,
             plunge_feed_rate: 50.0,
-            spindle_speed: 10000,
+            spindle_speed: 12000,
             optimize_toolpath: true,
             isolation_passes: 1,
             isolation_overlap: 0.25,
@@ -232,10 +284,10 @@ impl LayerConfig {
             name: "Edge_Cuts".to_string(),
             filepath: String::new(),
             enabled: true,
-            mirror_axis: MirrorAxis::None,
-            tool_diameter: 1.0,
+            mirror_axis: MirrorAxis::X,
+            tool_diameter: 0.8,
             cut_depth: -1.6,
-            pass_depth: 0.4,
+            pass_depth: 0.3,
             feed_rate: 80.0,
             safe_z: 5.0,
             travel_z: 2.0,
@@ -247,7 +299,7 @@ impl LayerConfig {
             isolation_overlap: 0.0,
             edge_cut_mode: EdgeCutMode::Outside,
             edge_margin: 0.0,
-            edge_gap_mode: EdgeGapMode::None,
+            edge_gap_mode: EdgeGapMode::TopBottom,
             edge_gap_size: default_edge_gap_size(),
             mill_holes: false,
             drc_min_trace_width: default_min_trace_width(),
@@ -260,7 +312,7 @@ impl LayerConfig {
             name: "Drill".to_string(),
             filepath: String::new(),
             enabled: true,
-            mirror_axis: MirrorAxis::None,
+            mirror_axis: MirrorAxis::X,
             tool_diameter: 0.8,
             cut_depth: -1.7,
             pass_depth: 0.0,
@@ -277,7 +329,7 @@ impl LayerConfig {
             edge_margin: 0.0,
             edge_gap_mode: EdgeGapMode::None,
             edge_gap_size: default_edge_gap_size(),
-            mill_holes: false,
+            mill_holes: true,
             drc_min_trace_width: default_min_trace_width(),
             drc_enabled: true,
         }
@@ -293,6 +345,10 @@ pub struct AppProjectConfig {
     pub auto_check_updates: bool,
     #[serde(default = "default_tool_presets")]
     pub presets: Vec<ToolPreset>,
+    #[serde(default)]
+    pub theme: ThemeMode,
+    #[serde(default)]
+    pub proxy: ProxyConfig,
 }
 
 impl Default for AppProjectConfig {
@@ -304,6 +360,8 @@ impl Default for AppProjectConfig {
             zero_origin_on_load: true,
             auto_check_updates: true,
             presets: default_tool_presets(),
+            theme: ThemeMode::default(),
+            proxy: ProxyConfig::default(),
         }
     }
 }
@@ -420,5 +478,38 @@ mod tests {
         cfg.b_cu.apply_preset(&preset);
         assert!((cfg.b_cu.tool_diameter - 0.2).abs() < 1e-6);
         assert_eq!(cfg.b_cu.isolation_passes, 2);
+    }
+
+    #[test]
+    fn test_default_layer_template_values() {
+        let cfg = AppProjectConfig::default();
+
+        assert_eq!(cfg.b_cu.mirror_axis, MirrorAxis::X);
+        assert!((cfg.b_cu.tool_diameter - 0.1).abs() < 1e-6);
+        assert!((cfg.b_cu.cut_depth - (-0.1)).abs() < 1e-6);
+        assert!((cfg.b_cu.feed_rate - 120.0).abs() < 1e-6);
+        assert_eq!(cfg.b_cu.spindle_speed, 12000);
+        assert_eq!(cfg.b_cu.isolation_passes, 1);
+        assert!((cfg.b_cu.isolation_overlap - 0.25).abs() < 1e-6);
+        assert!((cfg.b_cu.drc_min_trace_width - 0.15).abs() < 1e-6);
+
+        assert_eq!(cfg.edge_cuts.mirror_axis, MirrorAxis::X);
+        assert!((cfg.edge_cuts.tool_diameter - 0.8).abs() < 1e-6);
+        assert!((cfg.edge_cuts.cut_depth - (-1.6)).abs() < 1e-6);
+        assert!((cfg.edge_cuts.pass_depth - 0.3).abs() < 1e-6);
+        assert!((cfg.edge_cuts.feed_rate - 80.0).abs() < 1e-6);
+        assert_eq!(cfg.edge_cuts.spindle_speed, 10000);
+        assert_eq!(cfg.edge_cuts.edge_cut_mode, EdgeCutMode::Outside);
+        assert_eq!(cfg.edge_cuts.edge_gap_mode, EdgeGapMode::TopBottom);
+        assert!((cfg.edge_cuts.edge_gap_size - 2.0).abs() < 1e-6);
+
+        assert_eq!(cfg.drill.mirror_axis, MirrorAxis::X);
+        assert!((cfg.drill.tool_diameter - 0.8).abs() < 1e-6);
+        assert!((cfg.drill.cut_depth - (-1.7)).abs() < 1e-6);
+        assert!((cfg.drill.feed_rate - 50.0).abs() < 1e-6);
+        assert_eq!(cfg.drill.spindle_speed, 10000);
+        assert!(cfg.drill.mill_holes);
+        assert_eq!(cfg.theme, ThemeMode::Light);
+        assert_eq!(cfg.proxy.mode, ProxyMode::Environment);
     }
 }

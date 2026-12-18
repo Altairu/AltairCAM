@@ -219,8 +219,14 @@ impl SimulatorState {
             }
         }
 
+        let dark = ui.visuals().dark_mode;
+        let bg_color = if dark {
+            egui::Color32::from_rgb(24, 27, 32)
+        } else {
+            egui::Color32::from_rgb(248, 249, 250)
+        };
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, egui::Color32::from_rgb(248, 249, 250));
+        painter.rect_filled(rect, 0.0, bg_color);
 
         let center = rect.center();
         let rapid_stroke = egui::Stroke::new(
@@ -244,7 +250,12 @@ impl SimulatorState {
         } else {
             2.0
         };
-        let future_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(215, 218, 222));
+        let future_color = if dark {
+            egui::Color32::from_rgb(65, 72, 84)
+        } else {
+            egui::Color32::from_rgb(215, 218, 222)
+        };
+        let future_stroke = egui::Stroke::new(1.0, future_color);
 
         // 未実行の切削パスを薄く背景描画
         for seg in self.segments.iter().skip(self.current_step) {

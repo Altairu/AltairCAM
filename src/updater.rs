@@ -75,7 +75,9 @@ pub fn check_for_updates() -> Result<Option<UpdateInfo>, String> {
 
 /// GitHub API から最新リリース情報を取得する
 fn fetch_latest_from_api(current_str: &str, current_ver: &Version) -> Result<Option<UpdateInfo>, String> {
-    let mut response = ureq::get(GITHUB_API_LATEST)
+    let agent = altair_cam::http_client::agent()?;
+    let mut response = agent
+        .get(GITHUB_API_LATEST)
         .header("User-Agent", &format!("AltairCAM/{}", current_str))
         .header("Accept", "application/vnd.github+json")
         .call()
@@ -117,7 +119,9 @@ fn fetch_latest_from_api(current_str: &str, current_ver: &Version) -> Result<Opt
 
 /// GitHub Releases の Atom フィードから最新リリース情報を取得する（レート制限回避用フォールバック）
 fn fetch_latest_from_atom(current_str: &str, current_ver: &Version) -> Result<Option<UpdateInfo>, String> {
-    let mut response = ureq::get(GITHUB_RELEASES_ATOM)
+    let agent = altair_cam::http_client::agent()?;
+    let mut response = agent
+        .get(GITHUB_RELEASES_ATOM)
         .header("User-Agent", &format!("AltairCAM/{}", current_str))
         .header("Accept", "application/atom+xml, application/xml, text/xml")
         .call()
@@ -245,7 +249,9 @@ pub fn download_and_install_update(download_url: &str) -> Result<(), String> {
     let backup_old_path: PathBuf = exe_dir.join(format!("{}.old", exe_name));
 
     // 新しいバイナリをダウンロード
-    let mut response = ureq::get(download_url)
+    let agent = altair_cam::http_client::agent()?;
+    let mut response = agent
+        .get(download_url)
         .header("User-Agent", &format!("AltairCAM/{}", env!("APP_VERSION")))
         .call()
         .map_err(|e| format!("更新ファイルのダウンロードに失敗しました: {}", e))?;
@@ -356,7 +362,11 @@ fn try_install_cli_companion(exe_download_url: &str, exe_dir: &std::path::Path) 
     let Some(zip_url) = derive_cli_zip_url(exe_download_url) else {
         return;
     };
-    let Ok(mut resp) = ureq::get(&zip_url)
+    let Ok(agent) = altair_cam::http_client::agent() else {
+        return;
+    };
+    let Ok(mut resp) = agent
+        .get(&zip_url)
         .header("User-Agent", &format!("AltairCAM/{}", env!("APP_VERSION")))
         .call()
     else {

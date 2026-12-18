@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 
-use crate::config::AppProjectConfig;
+use crate::config::{AppProjectConfig, ProxyMode};
 use crate::updater::UpdateInfo;
 
 /// GitHub リポジトリおよび Issues の URL
@@ -118,6 +118,7 @@ pub struct DialogsState {
     pub show_license: bool,
     pub license_tab: LicenseTab,
     pub show_about: bool,
+    pub show_proxy_settings: bool,
     pub issue_report: IssueReportState,
 }
 
@@ -129,6 +130,7 @@ impl Default for DialogsState {
             show_license: false,
             license_tab: LicenseTab::AltairCam,
             show_about: false,
+            show_proxy_settings: false,
             issue_report: IssueReportState::default(),
         }
     }
@@ -292,6 +294,7 @@ pub fn render_all_dialogs(
     render_license_dialog(ctx, dialogs);
     render_issue_report_dialog(ctx, dialogs, config, logs);
     render_about_dialog(ctx, dialogs, config);
+    render_proxy_settings_dialog(ctx, dialogs, config);
     render_update_dialog(
         ctx,
         update_dialog,
@@ -299,6 +302,119 @@ pub fn render_all_dialogs(
         updating_in_progress,
         on_start_update_install,
     );
+}
+
+fn render_proxy_settings_dialog(
+    ctx: &egui::Context,
+    dialogs: &mut DialogsState,
+    config: &mut AppProjectConfig,
+) {
+    if !dialogs.show_proxy_settings {
+        return;
+    }
+
+    let mut open = true;
+    let mut changed = false;
+
+    egui::Window::new("プロキシ設定")
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .default_width(440.0)
+        .show(ctx, |ui| {
+            ui.label("自動アップデート確認や AI チャットの HTTP 通信で使用するプロキシを設定します。");
+            ui.add_space(6.0);
+
+            changed |= ui
+                .radio_value(
+                    &mut config.proxy.mode,
+                    ProxyMode::Environment,
+                    "環境変数を参照（初期設定: ALL_PROXY / HTTPS_PROXY / HTTP_PROXY）",
+                )
+                .changed();
+            changed |= ui
+                .radio_value(
+                    &mut config.proxy.mode,
+                    ProxyMode::System,
+                    "OS のプロキシ設定を参照（Windows インターネット設定 / 環境変数）",
+                )
+                .changed();
+            changed |= ui
+                .radio_value(
+                    &mut config.proxy.mode,
+                    ProxyMode::Manual,
+                    "手動で指定",
+                )
+                .changed();
+            changed |= ui
+                .radio_value(
+                    &mut config.proxy.mode,
+                    ProxyMode::Direct,
+                    "プロキシを使用しない（直接接続）",
+                )
+                .changed();
+
+            ui.add_space(6.0);
+            ui.separator();
+
+            let is_manual = config.proxy.mode == ProxyMode::Manual;
+            ui.add_enabled_ui(is_manual, |ui| {
+                egui::Grid::new("proxy_manual_grid")
+                    .num_columns(2)
+                    .spacing([10.0, 6.0])
+                    .show(ui, |ui| {
+                        ui.label("プロキシ URL:");
+                        changed |= ui
+                            .add(
+                                egui::TextEdit::singleline(&mut config.proxy.url)
+                                    .desired_width(290.0)
+                                    .hint_text("http://proxy.example.com:8080 または socks5://127.0.0.1:1080"),
+                            )
+                            .changed();
+                        ui.end_row();
+
+                        ui.label("除外ホスト (NO_PROXY):");
+                        changed |= ui
+                            .add(
+                                egui::TextEdit::singleline(&mut config.proxy.no_proxy)
+                                    .desired_width(290.0)
+                                    .hint_text("localhost,127.0.0.1,.local"),
+                            )
+                            .changed();
+                        ui.end_row();
+                    });
+            });
+
+            ui.add_space(6.0);
+            let status = altair_cam::http_client::describe_effective_proxy(&config.proxy);
+            ui.group(|ui| {
+                ui.label(format!("現在の適用状態: {}", status));
+            });
+
+            if is_manual && !config.proxy.url.trim().is_empty() {
+                if let Err(err) = altair_cam::http_client::build_agent(&config.proxy) {
+                    ui.colored_label(egui::Color32::from_rgb(220, 70, 70), err);
+                }
+            }
+
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.button("閉じる").clicked() {
+                    dialogs.show_proxy_settings = false;
+                }
+            });
+        });
+
+    if changed {
+        altair_cam::http_client::set_global_proxy_config(config.proxy.clone());
+        if let Some(path) = AppProjectConfig::default_config_path() {
+            let _ = config.save_to_file(path);
+        }
+    }
+
+    if !open {
+        dialogs.show_proxy_settings = false;
+    }
 }
 
 /// ヘルプダイアログ（使い方・パラメーター解説）
