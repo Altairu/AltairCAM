@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use crate::ai::AiAction;
 use crate::config::{AppProjectConfig, LayerConfig};
+use crate::i18n::is_en;
 use crate::core::excellon::ExcellonParser;
 use crate::core::geometry::{Bounds, DrillData, DrillHole, Geometry, Toolpath};
 use crate::core::gerber::GerberParser;
@@ -238,30 +239,54 @@ impl CamEngine {
         if self.config.b_cu.enabled && !self.config.b_cu.filepath.is_empty() {
             match GerberParser::parse_file(&self.config.b_cu.filepath) {
                 Ok(g) => {
-                    logs.push(format!("B_Cu 読込: {}", g.summary()));
+                    logs.push(if is_en() {
+                        format!("Loaded B_Cu: {}", g.summary())
+                    } else {
+                        format!("B_Cu 読込: {}", g.summary())
+                    });
                     self.b_cu_data = Some(g);
                 }
-                Err(e) => logs.push(format!("B_Cu エラー: {}", e)),
+                Err(e) => logs.push(if is_en() {
+                    format!("B_Cu error: {}", e)
+                } else {
+                    format!("B_Cu エラー: {}", e)
+                }),
             }
         }
 
         if self.config.edge_cuts.enabled && !self.config.edge_cuts.filepath.is_empty() {
             match GerberParser::parse_file(&self.config.edge_cuts.filepath) {
                 Ok(g) => {
-                    logs.push(format!("Edge_Cuts 読込: {}", g.summary()));
+                    logs.push(if is_en() {
+                        format!("Loaded Edge_Cuts: {}", g.summary())
+                    } else {
+                        format!("Edge_Cuts 読込: {}", g.summary())
+                    });
                     self.edge_cuts_data = Some(g);
                 }
-                Err(e) => logs.push(format!("Edge_Cuts エラー: {}", e)),
+                Err(e) => logs.push(if is_en() {
+                    format!("Edge_Cuts error: {}", e)
+                } else {
+                    format!("Edge_Cuts エラー: {}", e)
+                }),
             }
         }
 
         if self.config.drill.enabled && !self.config.drill.filepath.is_empty() {
             match ExcellonParser::parse_file(&self.config.drill.filepath) {
                 Ok(d) => {
-                    logs.push(format!("Drill 読込: {}", d.summary()));
+                    logs.push(if is_en() {
+                        format!("Loaded Drill: {}", d.summary())
+                    } else {
+                        format!("Drill 読込: {}", d.summary())
+                    });
                     self.drill_data = Some(d);
                 }
-                Err(e) => logs.push(format!("Drill エラー: {}", e)),
+                Err(e) => logs.push(if is_en() {
+                    format!("Drill error: {}", e)
+                } else {
+                    format!("Drill エラー: {}", e)
+                }),
             }
         }
 
@@ -281,7 +306,11 @@ impl CamEngine {
                 self.config.b_cu.isolation_overlap,
                 self.config.b_cu.optimize_toolpath,
             );
-            logs.push(format!("B_Cu パス生成: {} ループ", self.b_cu_toolpaths.len()));
+            logs.push(if is_en() {
+                format!("B_Cu toolpaths: {} loops", self.b_cu_toolpaths.len())
+            } else {
+                format!("B_Cu パス生成: {} ループ", self.b_cu_toolpaths.len())
+            });
             if let Some(msg) = self.refresh_drc() {
                 logs.push(msg);
             }
@@ -300,7 +329,11 @@ impl CamEngine {
                 self.config.edge_cuts.edge_gap_size,
                 self.config.edge_cuts.optimize_toolpath,
             );
-            logs.push(format!("Edge_Cuts パス生成: {} パス", self.edge_toolpaths.len()));
+            logs.push(if is_en() {
+                format!("Edge_Cuts toolpaths: {} paths", self.edge_toolpaths.len())
+            } else {
+                format!("Edge_Cuts パス生成: {} パス", self.edge_toolpaths.len())
+            });
         } else {
             self.edge_toolpaths.clear();
         }
@@ -311,7 +344,14 @@ impl CamEngine {
                 self.drill_ordered_holes = ordered;
                 if orig > 0.0 {
                     let pct = ((orig - opt) / orig) * 100.0;
-                    logs.push(format!("Drill 最適化: {:.1}mm -> {:.1}mm ({:.1}% 削減)", orig, opt, pct));
+                    logs.push(if is_en() {
+                        format!(
+                            "Drill optimized: {:.1}mm -> {:.1}mm ({:.1}% saved)",
+                            orig, opt, pct
+                        )
+                    } else {
+                        format!("Drill 最適化: {:.1}mm -> {:.1}mm ({:.1}% 削減)", orig, opt, pct)
+                    });
                 }
             } else {
                 self.drill_ordered_holes = d.holes.clone();
@@ -323,11 +363,19 @@ impl CamEngine {
                     gen.split_and_generate_mill_holes(&self.drill_ordered_holes);
                 self.drill_plunge_holes = plunge;
                 self.drill_mill_toolpaths = mill_paths;
-                logs.push(format!(
-                    "Drill MillHoles: 通常穴 {} 個, くり抜き円パス {} 周",
-                    self.drill_plunge_holes.len(),
-                    self.drill_mill_toolpaths.len()
-                ));
+                logs.push(if is_en() {
+                    format!(
+                        "Drill MillHoles: {} plunge holes, {} pocket loops",
+                        self.drill_plunge_holes.len(),
+                        self.drill_mill_toolpaths.len()
+                    )
+                } else {
+                    format!(
+                        "Drill MillHoles: 通常穴 {} 個, くり抜き円パス {} 周",
+                        self.drill_plunge_holes.len(),
+                        self.drill_mill_toolpaths.len()
+                    )
+                });
             } else {
                 self.drill_plunge_holes = self.drill_ordered_holes.clone();
                 self.drill_mill_toolpaths.clear();
@@ -352,11 +400,19 @@ impl CamEngine {
             let gen = ToolpathGenerator::new(self.config.b_cu.tool_diameter);
             let report = gen.run_drc(g, self.config.b_cu.drc_min_trace_width);
             let msg = if !report.uncut_bridges.is_empty() || !report.narrow_traces.is_empty() {
-                Some(format!(
-                    "DRC チェック: 加工不能 {} 件, 細線 {} 件",
-                    report.uncut_bridges.len(),
-                    report.narrow_traces.len()
-                ))
+                Some(if is_en() {
+                    format!(
+                        "DRC check: {} unmachinable, {} narrow traces",
+                        report.uncut_bridges.len(),
+                        report.narrow_traces.len()
+                    )
+                } else {
+                    format!(
+                        "DRC チェック: 加工不能 {} 件, 細線 {} 件",
+                        report.uncut_bridges.len(),
+                        report.narrow_traces.len()
+                    )
+                })
             } else {
                 None
             };
@@ -471,13 +527,21 @@ impl CamEngine {
             match action {
                 AiAction::UpdateLayerConfig { layer, patch } => {
                     if self.apply_layer_config_patch(&layer, patch).is_ok() {
-                        logs.push(format!("AI により {} の設定を更新しました", layer));
+                        logs.push(if is_en() {
+                            format!("AI updated {} settings", layer)
+                        } else {
+                            format!("AI により {} の設定を更新しました", layer)
+                        });
                         changed = true;
                     }
                 }
                 AiAction::ApplyPreset { preset_name } => {
                     if self.apply_preset_only(&preset_name).is_ok() {
-                        logs.push(format!("AI によりプリセット '{}' を適用しました", preset_name));
+                        logs.push(if is_en() {
+                            format!("AI applied preset '{}'", preset_name)
+                        } else {
+                            format!("AI によりプリセット '{}' を適用しました", preset_name)
+                        });
                         changed = true;
                     }
                 }

@@ -1,5 +1,7 @@
 # AltairCAM
 
+日本語 | [English](README_EN.md)
+
 KiCadなどで設計したプリント基板をCNCフライス盤で加工するためのCAMソフトウェアです。ガーバーファイルとExcellonドリルファイルを読み込み、切削用のGコードを出力します。
 
 Rustで実装されており、依存ファイルなしの単体exeとして動作します。GitHub Releasesを使った自動アップデートにも対応しています。

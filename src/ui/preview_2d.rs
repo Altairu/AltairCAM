@@ -2,6 +2,7 @@
 
 use eframe::egui;
 
+use altair_cam::i18n::t;
 use crate::core::geometry::{Bounds, DrillData, Geometry, Point2, Polarity, Toolpath};
 use crate::core::gerber::GerberParser;
 use crate::core::toolpath::DrcViolation;
@@ -151,14 +152,20 @@ impl Preview2DState {
             ui.checkbox(&mut self.show_edge_cuts, "Edge_Cuts");
             ui.checkbox(&mut self.show_drill, "Drill");
             ui.separator();
-            ui.checkbox(&mut self.show_toolpaths, "ツールパス");
-            ui.checkbox(&mut self.show_machined_preview, "切削後イメージ")
-                .on_hover_text("ツール直径の実寸幅で削られた溝と加工後の基板イメージを表示します");
-            ui.checkbox(&mut self.show_drc_warnings, "DRC警告")
-                .on_hover_text("ツール径に対して狭すぎる箇所や細線の警告位置を表示します");
-            ui.checkbox(&mut self.show_grid, "グリッド");
+            ui.checkbox(&mut self.show_toolpaths, t("ツールパス", "Toolpaths"));
+            ui.checkbox(&mut self.show_machined_preview, t("切削後イメージ", "Machined Preview"))
+                .on_hover_text(t(
+                    "ツール直径の実寸幅で削られた溝と加工後の基板イメージを表示します",
+                    "Shows milled grooves at actual tool width and the post-machining board image",
+                ));
+            ui.checkbox(&mut self.show_drc_warnings, t("DRC警告", "DRC Warnings"))
+                .on_hover_text(t(
+                    "ツール径に対して狭すぎる箇所や細線の警告位置を表示します",
+                    "Highlights areas too narrow for the tool diameter and narrow trace warnings",
+                ));
+            ui.checkbox(&mut self.show_grid, t("グリッド", "Grid"));
             ui.separator();
-            if ui.button("全体表示").clicked() {
+            if ui.button(t("全体表示", "Fit View")).clicked() {
                 self.needs_fit = true;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

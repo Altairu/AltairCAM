@@ -2,6 +2,7 @@
 
 use eframe::egui;
 
+use altair_cam::i18n::t;
 use crate::core::geometry::{Bounds, DrillData, Geometry, Point2, Toolpath};
 use crate::core::gerber::GerberParser;
 
@@ -82,19 +83,22 @@ impl Preview3DState {
         total_bounds: Bounds,
     ) {
         ui.horizontal(|ui| {
-            ui.checkbox(&mut self.show_toolpaths, "ツールパス表示");
+            ui.checkbox(&mut self.show_toolpaths, t("ツールパス表示", "Show Toolpaths"));
             ui.separator();
-            ui.label("Z強調:");
+            ui.label(t("Z強調:", "Z Scale:"));
             ui.add(egui::Slider::new(&mut self.z_scale, 1.0..=10.0).fixed_decimals(1));
             ui.separator();
-            if ui.button("視点リセット").clicked() {
+            if ui.button(t("視点リセット", "Reset View")).clicked() {
                 self.yaw = -0.55;
                 self.pitch = 0.75;
                 self.pan = egui::Vec2::ZERO;
                 let rect = ui.available_rect_before_wrap();
                 self.fit(total_bounds, rect);
             }
-            ui.label("左ドラッグ: 回転 / 右ドラッグ: 移動 / ホイール: ズーム");
+            ui.label(t(
+                "左ドラッグ: 回転 / 右ドラッグ: 移動 / ホイール: ズーム",
+                "Left drag: Rotate / Right drag: Pan / Wheel: Zoom",
+            ));
         });
         ui.separator();
 

@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::core::mirror::MirrorAxis;
+pub use crate::i18n::Language;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ThemeMode {
@@ -349,6 +350,8 @@ pub struct AppProjectConfig {
     pub theme: ThemeMode,
     #[serde(default)]
     pub proxy: ProxyConfig,
+    #[serde(default)]
+    pub language: Language,
 }
 
 impl Default for AppProjectConfig {
@@ -362,6 +365,7 @@ impl Default for AppProjectConfig {
             presets: default_tool_presets(),
             theme: ThemeMode::default(),
             proxy: ProxyConfig::default(),
+            language: Language::default(),
         }
     }
 }
@@ -468,6 +472,7 @@ mod tests {
         assert!((cfg.edge_cuts.edge_gap_size - 2.0).abs() < 1e-6);
         assert!(!cfg.drill.mill_holes);
         assert!(cfg.b_cu.drc_enabled);
+        assert_eq!(cfg.language, Language::Ja);
 
         let preset = cfg
             .presets

@@ -7,7 +7,10 @@ use eframe::egui;
 
 use altair_cam::ai::AiAction;
 use altair_cam::engine::CamEngine;
-use crate::config::{AppProjectConfig, EdgeCutMode, EdgeGapMode, LayerConfig, ThemeMode, ToolPreset};
+use altair_cam::i18n::{is_en, set_language, t};
+use crate::config::{
+    AppProjectConfig, EdgeCutMode, EdgeGapMode, Language, LayerConfig, ThemeMode, ToolPreset,
+};
 use crate::core::geometry::Point2;
 use crate::core::mirror::MirrorAxis;
 use crate::gcode::generator::GCodeGenerator;
@@ -78,6 +81,8 @@ impl AltairCamApp {
             .and_then(|p| AppProjectConfig::load_from_file(p).ok())
             .unwrap_or_default();
 
+        set_language(config.language);
+
         let mut app = Self {
             engine: CamEngine::new(config),
             active_layer_tab: LayerTab::BCu,
@@ -87,7 +92,11 @@ impl AltairCamApp {
             preview_2d: Preview2DState::default(),
             preview_3d: Preview3DState::default(),
             simulator: SimulatorState::default(),
-            logs: vec![format!("AltairCAM v{} を起動しました。", env!("APP_VERSION"))],
+            logs: vec![if is_en() {
+                format!("Started AltairCAM v{}.", env!("APP_VERSION"))
+            } else {
+                format!("AltairCAM v{} を起動しました。", env!("APP_VERSION"))
+            }],
             dialogs: DialogsState::default(),
             chat_panel: ChatPanelState::default(),
             update_dialog: None,
@@ -141,7 +150,9 @@ impl AltairCamApp {
         let (tx, rx) = mpsc::channel();
         self.update_rx = Some(rx);
         if manual {
-            self.update_status_text = Some("アップデートを確認しています...".to_string());
+            self.update_status_text = Some(
+                t("アップデートを確認しています...", "Checking for updates...").to_string(),
+            );
         }
         thread::spawn(move || {
             let res = updater::check_for_updates();
@@ -155,7 +166,9 @@ impl AltairCamApp {
             return;
         }
         self.updating_in_progress = true;
-        self.update_status_text = Some("更新ファイルをダウンロード中...".to_string());
+        self.update_status_text = Some(
+            t("更新ファイルをダウンロード中...", "Downloading update...").to_string(),
+        );
         let (tx, rx) = mpsc::channel();
         self.update_rx = Some(rx);
         thread::spawn(move || {
@@ -179,31 +192,59 @@ impl AltairCamApp {
         for msg in msgs {
             match msg {
                 UpdateMessage::Checked(Ok(Some(info)), _) => {
-                    self.update_status_text =
-                        Some(format!("新しいバージョン v{} が利用可能です", info.latest_version));
-                    self.log(format!("アップデート検出: v{}", info.latest_version));
+                    self.update_status_text = Some(if is_en() {
+                        format!("New version v{} is available", info.latest_version)
+                    } else {
+                        format!("新しいバージョン v{} が利用可能です", info.latest_version)
+                    });
+                    self.log(if is_en() {
+                        format!("Update found: v{}", info.latest_version)
+                    } else {
+                        format!("アップデート検出: v{}", info.latest_version)
+                    });
                     self.update_dialog = Some(info);
                 }
                 UpdateMessage::Checked(Ok(None), manual) => {
                     if manual {
-                        self.update_status_text = Some("最新バージョンです。".to_string());
-                        self.log("アップデート確認: 最新バージョンです。");
+                        self.update_status_text = Some(
+                            t("最新バージョンです。", "You are up to date.").to_string(),
+                        );
+                        self.log(t(
+                            "アップデート確認: 最新バージョンです。",
+                            "Update check: up to date.",
+                        ));
                     } else {
                         self.update_status_text = None;
                     }
                 }
                 UpdateMessage::Checked(Err(e), manual) => {
                     if manual {
-                        self.update_status_text = Some(format!("確認失敗: {}", e));
-                        self.log(format!("アップデート確認失敗: {}", e));
+                        self.update_status_text = Some(if is_en() {
+                            format!("Check failed: {}", e)
+                        } else {
+                            format!("確認失敗: {}", e)
+                        });
+                        self.log(if is_en() {
+                            format!("Update check failed: {}", e)
+                        } else {
+                            format!("アップデート確認失敗: {}", e)
+                        });
                     } else {
                         self.update_status_text = None;
                     }
                 }
                 UpdateMessage::InstallFailed(e) => {
                     self.updating_in_progress = false;
-                    self.update_status_text = Some(format!("更新エラー: {}", e));
-                    self.log(format!("更新エラー: {}", e));
+                    self.update_status_text = Some(if is_en() {
+                        format!("Update error: {}", e)
+                    } else {
+                        format!("更新エラー: {}", e)
+                    });
+                    self.log(if is_en() {
+                        format!("Update error: {}", e)
+                    } else {
+                        format!("更新エラー: {}", e)
+                    });
                 }
             }
         }
@@ -263,7 +304,11 @@ impl AltairCamApp {
                 {
                     match GCodeGenerator::save_to_file(&lines, &path) {
                         Ok(()) => {
-                            self.log(format!("保存完了 ({} 行): {}", lines.len(), path.display()));
+                            self.log(if is_en() {
+                                format!("Saved ({} lines): {}", lines.len(), path.display())
+                            } else {
+                                format!("保存完了 ({} 行): {}", lines.len(), path.display())
+                            });
                         }
                         Err(e) => self.log(e),
                     }
@@ -290,7 +335,11 @@ impl AltairCamApp {
             if let Ok(lines) = self.build_gcode_for_tab(tab) {
                 let out_path = folder.join(filename);
                 match GCodeGenerator::save_to_file(&lines, &out_path) {
-                    Ok(()) => self.log(format!("一括出力: {}", out_path.display())),
+                    Ok(()) => self.log(if is_en() {
+                        format!("Batch export: {}", out_path.display())
+                    } else {
+                        format!("一括出力: {}", out_path.display())
+                    }),
                     Err(e) => self.log(e),
                 }
             }
@@ -306,26 +355,36 @@ impl eframe::App for AltairCamApp {
         // 上部メニューバー
         egui::Panel::top("menu_bar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
-                ui.menu_button("ファイル", |ui| {
-                    if ui.button("すべて読み込み").clicked() {
+                ui.menu_button(t("ファイル", "File"), |ui| {
+                    if ui.button(t("すべて読み込み", "Load All")).clicked() {
                         self.load_all_files();
                         ui.close();
                     }
                     ui.separator();
-                    if ui.button("プロジェクト設定を保存...").clicked() {
+                    if ui
+                        .button(t("プロジェクト設定を保存...", "Save Project Config..."))
+                        .clicked()
+                    {
                         if let Some(path) = rfd::FileDialog::new()
                             .set_file_name("altaircam_project.json")
                             .add_filter("JSON", &["json"])
                             .save_file()
                         {
                             match self.engine.config.save_to_file(&path) {
-                                Ok(()) => self.log(format!("設定保存: {}", path.display())),
+                                Ok(()) => self.log(if is_en() {
+                                    format!("Saved config: {}", path.display())
+                                } else {
+                                    format!("設定保存: {}", path.display())
+                                }),
                                 Err(e) => self.log(e),
                             }
                         }
                         ui.close();
                     }
-                    if ui.button("プロジェクト設定を読込...").clicked() {
+                    if ui
+                        .button(t("プロジェクト設定を読込...", "Load Project Config..."))
+                        .clicked()
+                    {
                         if let Some(path) = rfd::FileDialog::new()
                             .add_filter("JSON", &["json"])
                             .pick_file()
@@ -333,11 +392,16 @@ impl eframe::App for AltairCamApp {
                             match AppProjectConfig::load_from_file(&path) {
                                 Ok(cfg) => {
                                     self.engine.config = cfg;
+                                    set_language(self.engine.config.language);
                                     crate::ui::apply_theme(&ctx, self.engine.config.theme);
                                     altair_cam::http_client::set_global_proxy_config(
                                         self.engine.config.proxy.clone(),
                                     );
-                                    self.log(format!("設定読込: {}", path.display()));
+                                    self.log(if is_en() {
+                                        format!("Loaded config: {}", path.display())
+                                    } else {
+                                        format!("設定読込: {}", path.display())
+                                    });
                                     self.load_all_files();
                                 }
                                 Err(e) => self.log(e),
@@ -346,28 +410,37 @@ impl eframe::App for AltairCamApp {
                         ui.close();
                     }
                     ui.separator();
-                    if ui.button("終了").clicked() {
+                    if ui.button(t("終了", "Exit")).clicked() {
                         self.save_default_config();
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 });
 
-                ui.menu_button("ツール", |ui| {
-                    if ui.button("原点を左下に合わせる (0,0)").clicked() {
+                ui.menu_button(t("ツール", "Tools"), |ui| {
+                    if ui
+                        .button(t("原点を左下に合わせる (0,0)", "Align Origin to Bottom-Left (0,0)"))
+                        .clicked()
+                    {
                         self.shift_origin_to_zero();
                         self.regenerate_all_toolpaths();
                         self.preview_2d.needs_fit = true;
                         ui.close();
                     }
-                    if ui.button("Gコードをフォルダへ一括出力...").clicked() {
+                    if ui
+                        .button(t("Gコードをフォルダへ一括出力...", "Batch Export G-Code to Folder..."))
+                        .clicked()
+                    {
                         self.export_all_gcodes_to_folder();
                         ui.close();
                     }
                 });
 
-                ui.menu_button("設定", |ui| {
+                ui.menu_button(t("設定", "Settings"), |ui| {
                     let mut is_dark = self.engine.config.theme == ThemeMode::Dark;
-                    if ui.checkbox(&mut is_dark, "ダークモード").changed() {
+                    if ui
+                        .checkbox(&mut is_dark, t("ダークモード", "Dark Mode"))
+                        .changed()
+                    {
                         self.engine.config.theme = if is_dark {
                             ThemeMode::Dark
                         } else {
@@ -376,38 +449,75 @@ impl eframe::App for AltairCamApp {
                         crate::ui::apply_theme(&ctx, self.engine.config.theme);
                         self.save_default_config();
                     }
-                    if ui.button("プロキシ設定...").clicked() {
+                    ui.menu_button(t("言語 / Language", "Language"), |ui| {
+                        let mut lang = self.engine.config.language;
+                        let mut lang_changed = false;
+                        lang_changed |= ui
+                            .radio_value(&mut lang, Language::Ja, "日本語")
+                            .changed();
+                        lang_changed |= ui
+                            .radio_value(&mut lang, Language::En, "English")
+                            .changed();
+                        if lang_changed {
+                            self.engine.config.language = lang;
+                            set_language(lang);
+                            self.save_default_config();
+                            ui.close();
+                        }
+                    });
+                    if ui
+                        .button(t("プロキシ設定...", "Proxy Settings..."))
+                        .clicked()
+                    {
                         self.dialogs.show_proxy_settings = true;
                         ui.close();
                     }
                 });
 
-                ui.menu_button("ヘルプ", |ui| {
-                    if ui.button("使い方・基本操作").clicked() {
+                ui.menu_button(t("ヘルプ", "Help"), |ui| {
+                    if ui
+                        .button(t("使い方・基本操作", "Usage / Basic Operations"))
+                        .clicked()
+                    {
                         self.dialogs.show_help = true;
                         self.dialogs.help_tab = HelpTab::BasicUsage;
                         ui.close();
                     }
-                    if ui.button("パラメーター解説").clicked() {
+                    if ui
+                        .button(t("パラメーター解説", "Parameter Guide"))
+                        .clicked()
+                    {
                         self.dialogs.show_help = true;
                         self.dialogs.help_tab = HelpTab::Parameters;
                         ui.close();
                     }
                     ui.separator();
-                    if ui.button("問題を報告 (GitHub Issues)...").clicked() {
+                    if ui
+                        .button(t("問題を報告 (GitHub Issues)...", "Report Issue (GitHub Issues)..."))
+                        .clicked()
+                    {
                         self.dialogs.issue_report.open_with_capture(&ctx);
                         ui.close();
                     }
-                    if ui.button("アップデートを確認").clicked() {
+                    if ui
+                        .button(t("アップデートを確認", "Check for Updates"))
+                        .clicked()
+                    {
                         self.start_update_check(true, ctx.clone());
                         ui.close();
                     }
                     ui.separator();
-                    if ui.button("ライセンス・権利情報").clicked() {
+                    if ui
+                        .button(t("ライセンス・権利情報", "License & Attribution"))
+                        .clicked()
+                    {
                         self.dialogs.show_license = true;
                         ui.close();
                     }
-                    if ui.button("バージョン情報").clicked() {
+                    if ui
+                        .button(t("バージョン情報", "About"))
+                        .clicked()
+                    {
                         self.dialogs.show_about = true;
                         ui.close();
                     }
@@ -429,31 +539,49 @@ impl eframe::App for AltairCamApp {
                 // グローバル操作バー
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    if ui.button("すべて読み込み").clicked() {
+                    if ui.button(t("すべて読み込み", "Load All")).clicked() {
                         self.load_all_files();
                     }
-                    if ui.button("パス再生成").clicked() {
+                    if ui.button(t("パス再生成", "Regenerate")).clicked() {
                         self.regenerate_all_toolpaths();
                     }
-                    if ui.button("原点(0,0)合わせ").clicked() {
+                    if ui.button(t("原点(0,0)合わせ", "Zero Origin")).clicked() {
                         self.shift_origin_to_zero();
                         self.regenerate_all_toolpaths();
                         self.preview_2d.needs_fit = true;
                     }
                 });
-                ui.checkbox(&mut self.engine.config.zero_origin_on_load, "読込時に自動で原点を(0,0)に合わせる");
+                ui.checkbox(
+                    &mut self.engine.config.zero_origin_on_load,
+                    t("読込時に自動で原点を(0,0)に合わせる", "Auto-align origin to (0,0) on load"),
+                );
                 ui.separator();
 
                 // レイヤー切替タブ
                 ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.active_layer_tab, LayerTab::BCu, "B_Cu (銅箔)");
-                    ui.selectable_value(&mut self.active_layer_tab, LayerTab::EdgeCuts, "Edge_Cuts (外形)");
-                    ui.selectable_value(&mut self.active_layer_tab, LayerTab::Drill, "Drill (ドリル)");
+                    ui.selectable_value(
+                        &mut self.active_layer_tab,
+                        LayerTab::BCu,
+                        t("B_Cu (銅箔)", "B_Cu (Copper)"),
+                    );
+                    ui.selectable_value(
+                        &mut self.active_layer_tab,
+                        LayerTab::EdgeCuts,
+                        t("Edge_Cuts (外形)", "Edge_Cuts (Outline)"),
+                    );
+                    ui.selectable_value(
+                        &mut self.active_layer_tab,
+                        LayerTab::Drill,
+                        t("Drill (ドリル)", "Drill (Holes)"),
+                    );
                 });
                 ui.horizontal(|ui| {
                     if ui
-                        .small_button("? パラメーターの意味")
-                        .on_hover_text("各パラメーターの意味・推奨値・注意点の一覧を開きます")
+                        .small_button(t("? パラメーターの意味", "? Parameter Guide"))
+                        .on_hover_text(t(
+                            "各パラメーターの意味・推奨値・注意点の一覧を開きます",
+                            "Open parameter descriptions, recommended values, and notes",
+                        ))
                         .clicked()
                     {
                         self.dialogs.show_help = true;
@@ -469,7 +597,7 @@ impl eframe::App for AltairCamApp {
                     .size_range(70.0..=280.0)
                     .show(ui, |ui| {
                         ui.add_space(4.0);
-                        ui.label("ログ");
+                        ui.label(t("ログ", "Logs"));
                         egui::ScrollArea::vertical()
                             .id_salt("log_scroll_area")
                             .stick_to_bottom(true)
@@ -523,11 +651,11 @@ impl eframe::App for AltairCamApp {
 
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
-                            if ui.button("Gコード出力...").clicked() {
+                            if ui.button(t("Gコード出力...", "Export G-Code...")).clicked() {
                                 self.regenerate_all_toolpaths();
                                 self.export_gcode_for_tab(tab);
                             }
-                            if ui.button("シミュレーションで確認").clicked() {
+                            if ui.button(t("シミュレーションで確認", "Simulate")).clicked() {
                                 self.regenerate_all_toolpaths();
                                 match self.build_gcode_for_tab(tab) {
                                     Ok(lines) => {
@@ -566,14 +694,29 @@ impl eframe::App for AltairCamApp {
         // 右パネル（プレビュー・シミュレーター）
         egui::CentralPanel::default().show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.active_view_tab, ViewTab::Preview2D, "2D プレビュー");
-                ui.selectable_value(&mut self.active_view_tab, ViewTab::Preview3D, "3D ビュー");
-                ui.selectable_value(&mut self.active_view_tab, ViewTab::Simulation, "切削シミュレーション");
+                ui.selectable_value(
+                    &mut self.active_view_tab,
+                    ViewTab::Preview2D,
+                    t("2D プレビュー", "2D Preview"),
+                );
+                ui.selectable_value(
+                    &mut self.active_view_tab,
+                    ViewTab::Preview3D,
+                    t("3D ビュー", "3D View"),
+                );
+                ui.selectable_value(
+                    &mut self.active_view_tab,
+                    ViewTab::Simulation,
+                    t("切削シミュレーション", "Simulation"),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.toggle_value(&mut self.chat_panel.open, "AI チャット (プレリリース)");
+                    ui.toggle_value(
+                        &mut self.chat_panel.open,
+                        t("AI チャット (プレリリース)", "AI Chat (Pre-release)"),
+                    );
                     let theme_label = match self.engine.config.theme {
-                        ThemeMode::Dark => "ライト表示",
-                        ThemeMode::Light => "ダーク表示",
+                        ThemeMode::Dark => t("ライト表示", "Light"),
+                        ThemeMode::Light => t("ダーク表示", "Dark"),
                     };
                     if ui.button(theme_label).clicked() {
                         self.engine.config.theme = match self.engine.config.theme {
@@ -581,6 +724,23 @@ impl eframe::App for AltairCamApp {
                             ThemeMode::Light => ThemeMode::Dark,
                         };
                         crate::ui::apply_theme(&ctx, self.engine.config.theme);
+                        self.save_default_config();
+                    }
+                    let lang_btn = match self.engine.config.language {
+                        Language::Ja => "EN",
+                        Language::En => "日本語",
+                    };
+                    if ui
+                        .button(lang_btn)
+                        .on_hover_text(t("Switch UI language to English", "UI言語を日本語に切り替え"))
+                        .clicked()
+                    {
+                        let next = match self.engine.config.language {
+                            Language::Ja => Language::En,
+                            Language::En => Language::Ja,
+                        };
+                        self.engine.config.language = next;
+                        set_language(next);
                         self.save_default_config();
                     }
                 });
@@ -687,7 +847,8 @@ impl AltairCamApp {
             .map(|(i, _)| i)
             .collect();
 
-        egui::CollapsingHeader::new("切削条件プリセット")
+        egui::CollapsingHeader::new(t("切削条件プリセット", "Cutting Presets"))
+            .id_salt("cutting_presets_header")
             .default_open(false)
             .show(ui, |ui| {
                 if !matching_indices.is_empty() {
@@ -707,31 +868,48 @@ impl AltairCamApp {
                                 }
                             });
                         if ui
-                            .button("適用")
-                            .on_hover_text("選択中のプリセット条件をこのレイヤーに反映します")
+                            .button(t("適用", "Apply"))
+                            .on_hover_text(t(
+                                "選択中のプリセット条件をこのレイヤーに反映します",
+                                "Apply the selected preset to this layer",
+                            ))
                             .clicked()
                         {
                             match self.engine.apply_preset(&selected_name) {
                                 Ok(_) => {
                                     self.save_default_config();
-                                    self.log(format!("プリセット適用: {}", selected_name));
+                                    self.log(if is_en() {
+                                        format!("Applied preset: {}", selected_name)
+                                    } else {
+                                        format!("プリセット適用: {}", selected_name)
+                                    });
                                 }
                                 Err(e) => self.log(e),
                             }
                         }
                         if ui
-                            .button("削除")
-                            .on_hover_text("選択中のプリセットを削除します")
+                            .button(t("削除", "Delete"))
+                            .on_hover_text(t(
+                                "選択中のプリセットを削除します",
+                                "Delete the selected preset",
+                            ))
                             .clicked()
                         {
                             let removed = self.engine.config.presets.remove(self.selected_preset_idx);
                             self.selected_preset_idx = 0;
                             self.save_default_config();
-                            self.log(format!("プリセット削除: {}", removed.name));
+                            self.log(if is_en() {
+                                format!("Deleted preset: {}", removed.name)
+                            } else {
+                                format!("プリセット削除: {}", removed.name)
+                            });
                         }
                     });
                 } else {
-                    ui.label("このレイヤー用のプリセットはありません。");
+                    ui.label(t(
+                        "このレイヤー用のプリセットはありません。",
+                        "No presets for this layer.",
+                    ));
                 }
 
                 ui.add_space(4.0);
@@ -739,11 +917,14 @@ impl AltairCamApp {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.new_preset_name)
                             .desired_width(170.0)
-                            .hint_text("新しいプリセット名"),
+                            .hint_text(t("新しいプリセット名", "New preset name")),
                     );
                     if ui
-                        .button("保存")
-                        .on_hover_text("現在の切削条件を新しいプリセットとして保存します")
+                        .button(t("保存", "Save"))
+                        .on_hover_text(t(
+                            "現在の切削条件を新しいプリセットとして保存します",
+                            "Save current cutting parameters as a new preset",
+                        ))
                         .clicked()
                     {
                         let trimmed = self.new_preset_name.trim().to_string();
@@ -759,7 +940,11 @@ impl AltairCamApp {
                             self.selected_preset_idx = self.engine.config.presets.len() - 1;
                             self.new_preset_name.clear();
                             self.save_default_config();
-                            self.log(format!("プリセット保存: {}", trimmed));
+                            self.log(if is_en() {
+                                format!("Saved preset: {}", trimmed)
+                            } else {
+                                format!("プリセット保存: {}", trimmed)
+                            });
                         }
                     }
                 });
@@ -770,10 +955,13 @@ impl AltairCamApp {
         ui.add_space(4.0);
         ui.group(|ui| {
             ui.horizontal(|ui| {
-                ui.strong("DRC チェック結果 (B_Cu)");
+                ui.strong(t("DRC チェック結果 (B_Cu)", "DRC Check Result (B_Cu)"));
                 if ui
-                    .checkbox(&mut self.engine.config.b_cu.drc_enabled, "有効")
-                    .on_hover_text("チェックを外すと DRC 検査と警告表示をオフにできます")
+                    .checkbox(&mut self.engine.config.b_cu.drc_enabled, t("有効", "Enabled"))
+                    .on_hover_text(t(
+                        "チェックを外すと DRC 検査と警告表示をオフにできます",
+                        "Uncheck to disable DRC inspection and warning display",
+                    ))
                     .changed()
                 {
                     self.save_default_config();
@@ -781,8 +969,11 @@ impl AltairCamApp {
                 }
                 if self.engine.config.b_cu.drc_enabled
                     && ui
-                        .small_button("再チェック")
-                        .on_hover_text("現在のツール径と基準値でクリアランス・細線を再検査します")
+                        .small_button(t("再チェック", "Re-check"))
+                        .on_hover_text(t(
+                            "現在のツール径と基準値でクリアランス・細線を再検査します",
+                            "Re-check clearance and narrow traces with current tool diameter and threshold",
+                        ))
                         .clicked()
                 {
                     self.run_b_cu_drc();
@@ -790,7 +981,7 @@ impl AltairCamApp {
             });
 
             if !self.engine.config.b_cu.drc_enabled {
-                ui.label("DRC チェックは無効になっています。");
+                ui.label(t("DRC チェックは無効になっています。", "DRC check is disabled."));
                 return;
             }
 
@@ -803,7 +994,11 @@ impl AltairCamApp {
                     .min_clearance_mm
                     .map(|v| format!("{:.3} mm", v))
                     .unwrap_or_else(|| "---".to_string());
-                ui.label(format!("最小パターン幅: {} / 最小クリアランス: {}", width_str, clear_str));
+                ui.label(if is_en() {
+                    format!("Min trace width: {} / Min clearance: {}", width_str, clear_str)
+                } else {
+                    format!("最小パターン幅: {} / 最小クリアランス: {}", width_str, clear_str)
+                });
 
                 let dark = ui.visuals().dark_mode;
                 if rep.uncut_bridges.is_empty() && rep.narrow_traces.is_empty() {
@@ -812,7 +1007,13 @@ impl AltairCamApp {
                     } else {
                         egui::Color32::from_rgb(20, 130, 60)
                     };
-                    ui.colored_label(ok_color, "問題なし（現在のツール径で加工可能です）");
+                    ui.colored_label(
+                        ok_color,
+                        t(
+                            "問題なし（現在のツール径で加工可能です）",
+                            "OK (machinable with current tool diameter)",
+                        ),
+                    );
                 } else {
                     if !rep.uncut_bridges.is_empty() {
                         let err_color = if dark {
@@ -822,10 +1023,17 @@ impl AltairCamApp {
                         };
                         ui.colored_label(
                             err_color,
-                            format!(
-                                "加工不能箇所 (ツール径不足): {} 箇所",
-                                rep.uncut_bridges.len()
-                            ),
+                            if is_en() {
+                                format!(
+                                    "Unmachinable areas (tool too large): {}",
+                                    rep.uncut_bridges.len()
+                                )
+                            } else {
+                                format!(
+                                    "加工不能箇所 (ツール径不足): {} 箇所",
+                                    rep.uncut_bridges.len()
+                                )
+                            },
                         );
                     }
                     if !rep.narrow_traces.is_empty() {
@@ -836,12 +1044,19 @@ impl AltairCamApp {
                         };
                         ui.colored_label(
                             warn_color,
-                            format!("基準幅未満の細線: {} 箇所", rep.narrow_traces.len()),
+                            if is_en() {
+                                format!("Traces below min width: {}", rep.narrow_traces.len())
+                            } else {
+                                format!("基準幅未満の細線: {} 箇所", rep.narrow_traces.len())
+                            },
                         );
                     }
                 }
             } else {
-                ui.label("B_Cu 読み込み後に自動チェックされます。");
+                ui.label(t(
+                    "B_Cu 読み込み後に自動チェックされます。",
+                    "Automatically checked after loading B_Cu.",
+                ));
             }
         });
     }
@@ -858,14 +1073,28 @@ impl AltairCamApp {
 
         ui.add_space(4.0);
         ui.group(|ui| {
-            ui.label(format!(
-                "{} 見積もり: 切削 {:.1}mm / 早送り {:.1}mm / 約 {:.1} 分",
-                Self::layer_name(tab),
-                cur.cut_distance_mm,
-                cur.rapid_distance_mm,
-                cur.estimated_minutes
-            ));
-            ui.label(format!("全有効レイヤー合計の推定加工時間: 約 {:.1} 分", total_min));
+            ui.label(if is_en() {
+                format!(
+                    "{} estimate: Cut {:.1}mm / Rapid {:.1}mm / ~{:.1} min",
+                    Self::layer_name(tab),
+                    cur.cut_distance_mm,
+                    cur.rapid_distance_mm,
+                    cur.estimated_minutes
+                )
+            } else {
+                format!(
+                    "{} 見積もり: 切削 {:.1}mm / 早送り {:.1}mm / 約 {:.1} 分",
+                    Self::layer_name(tab),
+                    cur.cut_distance_mm,
+                    cur.rapid_distance_mm,
+                    cur.estimated_minutes
+                )
+            });
+            ui.label(if is_en() {
+                format!("Total estimated time (all enabled layers): ~{:.1} min", total_min)
+            } else {
+                format!("全有効レイヤー合計の推定加工時間: 約 {:.1} 分", total_min)
+            });
         });
     }
 
@@ -878,17 +1107,23 @@ impl AltairCamApp {
         let mut changed = false;
 
         changed |= ui
-            .checkbox(&mut cfg.enabled, "このレイヤーを有効にする")
-            .on_hover_text("オフにするとプレビュー表示や一括Gコード出力の対象から外れます。")
+            .checkbox(&mut cfg.enabled, t("このレイヤーを有効にする", "Enable this layer"))
+            .on_hover_text(t(
+                "オフにするとプレビュー表示や一括Gコード出力の対象から外れます。",
+                "When disabled, this layer is excluded from preview and batch G-code export.",
+            ))
             .changed();
 
         ui.horizontal(|ui| {
-            ui.label("ファイル:")
-                .on_hover_text("読み込むガーバー (.gbr 等) またはドリル (.drl 等) ファイルのパスです。");
+            ui.label(t("ファイル:", "File:"))
+                .on_hover_text(t(
+                    "読み込むガーバー (.gbr 等) またはドリル (.drl 等) ファイルのパスです。",
+                    "Path to the Gerber (.gbr, etc.) or Drill (.drl, etc.) file to load.",
+                ));
             changed |= ui
                 .add(egui::TextEdit::singleline(&mut cfg.filepath).desired_width(180.0))
                 .changed();
-            if ui.button("参照...").clicked() {
+            if ui.button(t("参照...", "Browse...")).clicked() {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter("PCB File", extensions)
                     .pick_file()
@@ -900,18 +1135,27 @@ impl AltairCamApp {
         });
 
         ui.horizontal(|ui| {
-            ui.label("反転:")
-                .on_hover_text("基準点を中心に図形を反転します。裏面加工時はY軸またはX軸反転を使用します。");
+            ui.label(t("反転:", "Mirror:"))
+                .on_hover_text(t(
+                    "基準点を中心に図形を反転します。裏面加工時はY軸またはX軸反転を使用します。",
+                    "Mirrors geometry around the reference point. Use X or Y axis for bottom-side milling.",
+                ));
             changed |= ui
-                .radio_value(&mut cfg.mirror_axis, MirrorAxis::None, "なし")
+                .radio_value(&mut cfg.mirror_axis, MirrorAxis::None, t("なし", "None"))
                 .changed();
             changed |= ui
-                .radio_value(&mut cfg.mirror_axis, MirrorAxis::X, "X軸")
-                .on_hover_text("上下反転します（水平線を軸に反転）。")
+                .radio_value(&mut cfg.mirror_axis, MirrorAxis::X, t("X軸", "X Axis"))
+                .on_hover_text(t(
+                    "上下反転します（水平線を軸に反転）。",
+                    "Flips vertically (around the horizontal axis).",
+                ))
                 .changed();
             changed |= ui
-                .radio_value(&mut cfg.mirror_axis, MirrorAxis::Y, "Y軸")
-                .on_hover_text("左右反転します（垂直線を軸に反転）。裏面(B_Cu)加工でよく使われます。")
+                .radio_value(&mut cfg.mirror_axis, MirrorAxis::Y, t("Y軸", "Y Axis"))
+                .on_hover_text(t(
+                    "左右反転します（垂直線を軸に反転）。裏面(B_Cu)加工でよく使われます。",
+                    "Flips horizontally (around the vertical axis). Commonly used for bottom (B_Cu) milling.",
+                ))
                 .changed();
         });
 
@@ -921,43 +1165,61 @@ impl AltairCamApp {
             .num_columns(2)
             .spacing([12.0, 6.0])
             .show(ui, |ui| {
-                ui.label("ツール直径 (mm):")
-                    .on_hover_text("使用するエンドミルやドリルビットの刃径です。B_Cuは0.1〜0.2mm、Edge_Cutsは0.8〜2.0mm、Drillは穴径に合わせます。");
+                ui.label(t("ツール直径 (mm):", "Tool Diameter (mm):"))
+                    .on_hover_text(t(
+                        "使用するエンドミルやドリルビットの刃径です。B_Cuは0.1〜0.2mm、Edge_Cutsは0.8〜2.0mm、Drillは穴径に合わせます。",
+                        "Diameter of the end mill or drill bit. Typical: B_Cu 0.1-0.2mm, Edge_Cuts 0.8-2.0mm, Drill matched to hole size.",
+                    ));
                 changed |= ui
                     .add(egui::DragValue::new(&mut cfg.tool_diameter).speed(0.02).range(0.01..=10.0))
-                    .on_hover_text("使用するエンドミルやドリルビットの刃径 (mm)")
+                    .on_hover_text(t("使用するエンドミルやドリルビットの刃径 (mm)", "End mill or drill bit diameter (mm)"))
                     .changed();
                 ui.end_row();
 
-                ui.label("切削深さ (mm):")
-                    .on_hover_text("最終的なZ軸の切り込み深さです（マイナス値）。B_Cuは -0.05〜-0.1mm、Edge_Cuts/Drillは基板厚+余裕 (-1.6〜-1.8mm)。");
+                ui.label(t("切削深さ (mm):", "Cut Depth (mm):"))
+                    .on_hover_text(t(
+                        "最終的なZ軸の切り込み深さです（マイナス値）。B_Cuは -0.05〜-0.1mm、Edge_Cuts/Drillは基板厚+余裕 (-1.6〜-1.8mm)。",
+                        "Target Z cut depth (negative). Typical: B_Cu -0.05 to -0.1mm, Edge_Cuts/Drill board thickness + margin (-1.6 to -1.8mm).",
+                    ));
                 changed |= ui
                     .add(egui::DragValue::new(&mut cfg.cut_depth).speed(0.02).range(-10.0..=0.0))
-                    .on_hover_text("目標のZ切削深さ (mm, 0以下)")
+                    .on_hover_text(t("目標のZ切削深さ (mm, 0以下)", "Target Z cut depth (mm, <= 0)"))
                     .changed();
                 ui.end_row();
 
-                ui.label("1回切り込み深さ (mm):")
-                    .on_hover_text("多段切り込み時の1パスあたりの深さです。0にすると1回で目標深さまで削ります。外形カット時は0.3〜0.5mm推奨。");
+                ui.label(t("1回切り込み深さ (mm):", "Step-down Depth (mm):"))
+                    .on_hover_text(t(
+                        "多段切り込み時の1パスあたりの深さです。0にすると1回で目標深さまで削ります。外形カット時は0.3〜0.5mm推奨。",
+                        "Depth per pass for multi-pass cutting. 0 cuts to target depth in a single pass. 0.3-0.5mm recommended for Edge_Cuts.",
+                    ));
                 changed |= ui
                     .add(egui::DragValue::new(&mut cfg.pass_depth).speed(0.02).range(0.0..=5.0))
-                    .on_hover_text("0にすると1回で目標深さまで削ります。外形カット時は0.3〜0.5mm推奨。")
+                    .on_hover_text(t(
+                        "0にすると1回で目標深さまで削ります。外形カット時は0.3〜0.5mm推奨。",
+                        "0 cuts to target depth in one pass. 0.3-0.5mm recommended for Edge_Cuts.",
+                    ))
                     .changed();
                 ui.end_row();
 
-                ui.label("送り速度 (mm/min):")
-                    .on_hover_text("XY平面で切削しながら移動する速度です。目安: 50〜150 mm/min。速すぎると工具が折れる原因になります。");
+                ui.label(t("送り速度 (mm/min):", "Feed Rate (mm/min):"))
+                    .on_hover_text(t(
+                        "XY平面で切削しながら移動する速度です。目安: 50〜150 mm/min。速すぎると工具が折れる原因になります。",
+                        "XY feed rate while cutting. Typical: 50-150 mm/min. Too fast may break the tool.",
+                    ));
                 changed |= ui
                     .add(egui::DragValue::new(&mut cfg.feed_rate).speed(2.0).range(1.0..=3000.0))
-                    .on_hover_text("切削時のXY送り速度 (mm/min)")
+                    .on_hover_text(t("切削時のXY送り速度 (mm/min)", "XY cutting feed rate (mm/min)"))
                     .changed();
                 ui.end_row();
 
-                ui.label("スピンドル (rpm):")
-                    .on_hover_text("主軸の回転数 (Sコマンド) です。使用するCNCマシンと刃物に合わせて設定します。");
+                ui.label(t("スピンドル (rpm):", "Spindle (rpm):"))
+                    .on_hover_text(t(
+                        "主軸の回転数 (Sコマンド) です。使用するCNCマシンと刃物に合わせて設定します。",
+                        "Spindle speed (S command). Set according to your CNC machine and tool.",
+                    ));
                 changed |= ui
                     .add(egui::DragValue::new(&mut cfg.spindle_speed).speed(100.0).range(0..=30000))
-                    .on_hover_text("スピンドル回転数 (rpm)")
+                    .on_hover_text(t("スピンドル回転数 (rpm)", "Spindle speed (rpm)"))
                     .changed();
                 ui.end_row();
             });
@@ -970,58 +1232,85 @@ impl AltairCamApp {
                     .num_columns(2)
                     .spacing([12.0, 6.0])
                     .show(ui, |ui| {
-                        ui.label("アイソレーション周回数:")
-                            .on_hover_text("銅箔パターンの周囲を何周削って絶縁溝を広げるかを指定します（1〜10周）。");
+                        ui.label(t("アイソレーション周回数:", "Isolation Passes:"))
+                            .on_hover_text(t(
+                                "銅箔パターンの周囲を何周削って絶縁溝を広げるかを指定します（1〜10周）。",
+                                "Number of isolation passes around copper traces to widen the gap (1-10).",
+                            ));
                         changed |= ui
                             .add(egui::DragValue::new(&mut cfg.isolation_passes).range(1..=10))
-                            .on_hover_text("銅箔パターン周囲の周回数 (1〜10)")
+                            .on_hover_text(t("銅箔パターン周囲の周回数 (1〜10)", "Passes around copper traces (1-10)"))
                             .changed();
                         ui.end_row();
 
-                        ui.label("パス重なり率:")
-                            .on_hover_text("複数周回削る際の隣接パス同士の重なり割合 (0.0〜0.8) です。0.2〜0.3程度で削り残しを防ぎます。");
+                        ui.label(t("パス重なり率:", "Pass Overlap:"))
+                            .on_hover_text(t(
+                                "複数周回削る際の隣接パス同士の重なり割合 (0.0〜0.8) です。0.2〜0.3程度で削り残しを防ぎます。",
+                                "Overlap ratio between adjacent passes (0.0-0.8). 0.2-0.3 helps prevent uncut islands.",
+                            ));
                         changed |= ui
                             .add(
                                 egui::DragValue::new(&mut cfg.isolation_overlap)
                                     .speed(0.05)
                                     .range(0.0..=0.8),
                             )
-                            .on_hover_text("隣接パスの重なり率 (0.0〜0.8)")
+                            .on_hover_text(t("隣接パスの重なり率 (0.0〜0.8)", "Adjacent pass overlap (0.0-0.8)"))
                             .changed();
                         ui.end_row();
 
-                        ui.label("最小許容パターン幅 (mm):")
-                            .on_hover_text("DRCチェックで警告を出す最小配線幅のしきい値です。");
+                        ui.label(t("最小許容パターン幅 (mm):", "Min Trace Width (mm):"))
+                            .on_hover_text(t(
+                                "DRCチェックで警告を出す最小配線幅のしきい値です。",
+                                "Minimum trace width threshold for DRC warnings.",
+                            ));
                         changed |= ui
                             .add(
                                 egui::DragValue::new(&mut cfg.drc_min_trace_width)
                                     .speed(0.01)
                                     .range(0.01..=2.0),
                             )
-                            .on_hover_text("この幅未満の配線をDRCで警告表示します (mm)")
+                            .on_hover_text(t(
+                                "この幅未満の配線をDRCで警告表示します (mm)",
+                                "Traces narrower than this width trigger a DRC warning (mm)",
+                            ))
                             .changed();
                         ui.end_row();
                     });
                 changed |= ui
-                    .checkbox(&mut cfg.optimize_toolpath, "パス順序を最適化する")
-                    .on_hover_text("切削パス間の空走移動距離が短くなるように順序を並べ替えます。")
+                    .checkbox(&mut cfg.optimize_toolpath, t("パス順序を最適化する", "Optimize Toolpath Order"))
+                    .on_hover_text(t(
+                        "切削パス間の空走移動距離が短くなるように順序を並べ替えます。",
+                        "Reorders cutting paths to minimize rapid travel distance.",
+                    ))
                     .changed();
             }
             LayerTab::EdgeCuts => {
                 ui.horizontal(|ui| {
-                    ui.label("カット位置:")
-                        .on_hover_text("外形線に対してツール中心を通す位置を選びます。外側カットで基板寸法が設計通りになります。");
+                    ui.label(t("カット位置:", "Cut Side:"))
+                        .on_hover_text(t(
+                            "外形線に対してツール中心を通す位置を選びます。外側カットで基板寸法が設計通りになります。",
+                            "Choose where the tool center runs relative to the outline. Outside preserves designed board dimensions.",
+                        ));
                     changed |= ui
-                        .radio_value(&mut cfg.edge_cut_mode, EdgeCutMode::Outside, "外側")
-                        .on_hover_text("ツール半径分だけ外側を削り、完成基板の寸法を維持します。")
+                        .radio_value(&mut cfg.edge_cut_mode, EdgeCutMode::Outside, t("外側", "Outside"))
+                        .on_hover_text(t(
+                            "ツール半径分だけ外側を削り、完成基板の寸法を維持します。",
+                            "Offsets outward by tool radius to preserve finished board size.",
+                        ))
                         .changed();
                     changed |= ui
-                        .radio_value(&mut cfg.edge_cut_mode, EdgeCutMode::Inside, "内側")
-                        .on_hover_text("ツール半径分だけ内側を削ります（窓抜き加工向け）。")
+                        .radio_value(&mut cfg.edge_cut_mode, EdgeCutMode::Inside, t("内側", "Inside"))
+                        .on_hover_text(t(
+                            "ツール半径分だけ内側を削ります（窓抜き加工向け）。",
+                            "Offsets inward by tool radius (for internal cutouts).",
+                        ))
                         .changed();
                     changed |= ui
-                        .radio_value(&mut cfg.edge_cut_mode, EdgeCutMode::OnPath, "線上")
-                        .on_hover_text("外形線の中心上をそのまま削ります。")
+                        .radio_value(&mut cfg.edge_cut_mode, EdgeCutMode::OnPath, t("線上", "On Line"))
+                        .on_hover_text(t(
+                            "外形線の中心上をそのまま削ります。",
+                            "Cuts directly along the outline center.",
+                        ))
                         .changed();
                 });
 
@@ -1029,50 +1318,59 @@ impl AltairCamApp {
                     .num_columns(2)
                     .spacing([12.0, 6.0])
                     .show(ui, |ui| {
-                        ui.label("外周マージン (mm):")
-                            .on_hover_text("外形カット位置に追加する余白距離です。基板外周を少し大きめに切りたい場合に使います。");
+                        ui.label(t("外周マージン (mm):", "Edge Margin (mm):"))
+                            .on_hover_text(t(
+                                "外形カット位置に追加する余白距離です。基板外周を少し大きめに切りたい場合に使います。",
+                                "Extra margin added to the outline cut. Useful if you want the board slightly larger.",
+                            ));
                         changed |= ui
                             .add(
                                 egui::DragValue::new(&mut cfg.edge_margin)
                                     .speed(0.05)
                                     .range(0.0..=10.0),
                             )
-                            .on_hover_text("外形からの追加余白 (mm)")
+                            .on_hover_text(t("外形からの追加余白 (mm)", "Extra margin from outline (mm)"))
                             .changed();
                         ui.end_row();
 
-                        ui.label("保持タブ (Gaps):")
-                            .on_hover_text("加工中に基板が外れて飛ぶのを防ぐため、一部を切り残すブリッジ配置を選択します。");
+                        ui.label(t("保持タブ (Gaps):", "Holding Tabs (Gaps):"))
+                            .on_hover_text(t(
+                                "加工中に基板が外れて飛ぶのを防ぐため、一部を切り残すブリッジ配置を選択します。",
+                                "Leaves small bridges uncut to prevent the board from detaching during milling.",
+                            ));
                         ui.horizontal(|ui| {
                             changed |= ui
-                                .radio_value(&mut cfg.edge_gap_mode, EdgeGapMode::None, "なし")
+                                .radio_value(&mut cfg.edge_gap_mode, EdgeGapMode::None, t("なし", "None"))
                                 .changed();
                             changed |= ui
                                 .radio_value(
                                     &mut cfg.edge_gap_mode,
                                     EdgeGapMode::TopBottom,
-                                    "上下2",
+                                    t("上下2", "Top/Btm"),
                                 )
                                 .changed();
                             changed |= ui
                                 .radio_value(
                                     &mut cfg.edge_gap_mode,
                                     EdgeGapMode::LeftRight,
-                                    "左右2",
+                                    t("左右2", "L/R"),
                                 )
                                 .changed();
                             changed |= ui
                                 .radio_value(
                                     &mut cfg.edge_gap_mode,
                                     EdgeGapMode::FourSides,
-                                    "4方",
+                                    t("4方", "4-Side"),
                                 )
                                 .changed();
                         });
                         ui.end_row();
 
-                        ui.label("タブ幅 (mm):")
-                            .on_hover_text("保持タブ（切り残し部分）の幅です。ツール直径分も自動的に考慮されます。");
+                        ui.label(t("タブ幅 (mm):", "Tab Width (mm):"))
+                            .on_hover_text(t(
+                                "保持タブ（切り残し部分）の幅です。ツール直径分も自動的に考慮されます。",
+                                "Width of holding tabs. Tool diameter is automatically accounted for.",
+                            ));
                         changed |= ui
                             .add_enabled(
                                 cfg.edge_gap_mode != EdgeGapMode::None,
@@ -1080,33 +1378,43 @@ impl AltairCamApp {
                                     .speed(0.1)
                                     .range(0.2..=20.0),
                             )
-                            .on_hover_text("切り残す保持タブの幅 (mm)")
+                            .on_hover_text(t("切り残す保持タブの幅 (mm)", "Width of uncut holding tabs (mm)"))
                             .changed();
                         ui.end_row();
                     });
 
                 changed |= ui
-                    .checkbox(&mut cfg.optimize_toolpath, "パス順序を最適化する")
-                    .on_hover_text("複数の外形パスがある場合に移動距離が短くなる順で加工します。")
+                    .checkbox(&mut cfg.optimize_toolpath, t("パス順序を最適化する", "Optimize Toolpath Order"))
+                    .on_hover_text(t(
+                        "複数の外形パスがある場合に移動距離が短くなる順で加工します。",
+                        "Orders multiple outline paths to minimize rapid travel.",
+                    ))
                     .changed();
             }
             LayerTab::Drill => {
                 changed |= ui
                     .checkbox(
                         &mut cfg.mill_holes,
-                        "大きい穴をエンドミルでくり抜く (Mill Holes)",
+                        t("大きい穴をエンドミルでくり抜く (Mill Holes)", "Mill larger holes with end mill (Mill Holes)"),
                     )
-                    .on_hover_text("ツール直径より大きい穴を、同心円ポケット加工でくり抜きます。刃物交換を減らせます。")
+                    .on_hover_text(t(
+                        "ツール直径より大きい穴を、同心円ポケット加工でくり抜きます。刃物交換を減らせます。",
+                        "Mills holes larger than the tool diameter using concentric pockets to reduce tool changes.",
+                    ))
                     .changed();
                 changed |= ui
-                    .checkbox(&mut cfg.optimize_toolpath, "穴あけ順序を最適化する")
-                    .on_hover_text("穴あけの移動順序を最適化し、移動距離と加工時間を短縮します。")
+                    .checkbox(&mut cfg.optimize_toolpath, t("穴あけ順序を最適化する", "Optimize Drill Order"))
+                    .on_hover_text(t(
+                        "穴あけの移動順序を最適化し、移動距離と加工時間を短縮します。",
+                        "Optimizes drill order to reduce travel distance and machining time.",
+                    ))
                     .changed();
             }
         }
 
         ui.add_space(4.0);
-        egui::CollapsingHeader::new("詳細設定 (Z高さ / 移動速度)")
+        egui::CollapsingHeader::new(t("詳細設定 (Z高さ / 移動速度)", "Advanced (Z Heights / Speeds)"))
+            .id_salt(format!("detail_header_{:?}", tab))
             .default_open(false)
             .show(ui, |ui| {
                 egui::Grid::new(format!("detail_{:?}", tab))
@@ -1114,42 +1422,51 @@ impl AltairCamApp {
                     .spacing([12.0, 6.0])
                     .show(ui, |ui| {
                         ui.label("Safe Z (mm):")
-                            .on_hover_text("加工開始・終了時や安全退避時のZ高さです。クランプに干渉しない高さ（例: 5.0mm）を設定します。");
+                            .on_hover_text(t(
+                                "加工開始・終了時や安全退避時のZ高さです。クランプに干渉しない高さ（例: 5.0mm）を設定します。",
+                                "Safe Z height at start/end and clearance moves. Set high enough to clear clamps (e.g. 5.0mm).",
+                            ));
                         changed |= ui
                             .add(egui::DragValue::new(&mut cfg.safe_z).speed(0.5).range(0.5..=50.0))
-                            .on_hover_text("安全退避高さ Safe Z (mm)")
+                            .on_hover_text(t("安全退避高さ Safe Z (mm)", "Safe Z clearance height (mm)"))
                             .changed();
                         ui.end_row();
 
                         ui.label("Travel Z (mm):")
-                            .on_hover_text("切削箇所から次の切削箇所へXY移動する際のZ退避高さです（例: 2.0mm）。");
+                            .on_hover_text(t(
+                                "切削箇所から次の切削箇所へXY移動する際のZ退避高さです（例: 2.0mm）。",
+                                "Z retract height during XY rapid moves between cuts (e.g. 2.0mm).",
+                            ));
                         changed |= ui
                             .add(egui::DragValue::new(&mut cfg.travel_z).speed(0.5).range(0.2..=30.0))
-                            .on_hover_text("移動時のZ退避高さ Travel Z (mm)")
+                            .on_hover_text(t("移動時のZ退避高さ Travel Z (mm)", "Travel Z retract height (mm)"))
                             .changed();
                         ui.end_row();
 
-                        ui.label("早送り速度 (mm/min):")
-                            .on_hover_text("空中移動時の速度です。");
+                        ui.label(t("早送り速度 (mm/min):", "Rapid Feed (mm/min):"))
+                            .on_hover_text(t("空中移動時の速度です。", "Speed for non-cutting rapid moves."));
                         changed |= ui
                             .add(
                                 egui::DragValue::new(&mut cfg.rapid_feed_rate)
                                     .speed(10.0)
                                     .range(10.0..=5000.0),
                             )
-                            .on_hover_text("非切削移動時の早送り速度 (mm/min)")
+                            .on_hover_text(t("非切削移動時の早送り速度 (mm/min)", "Rapid non-cutting feed rate (mm/min)"))
                             .changed();
                         ui.end_row();
 
-                        ui.label("Z軸下降速度 (mm/min):")
-                            .on_hover_text("Z軸を材料へ切り込む際（プランジ）の下降速度です。刃先保護のため送り速度より遅めを推奨します。");
+                        ui.label(t("Z軸下降速度 (mm/min):", "Plunge Feed (mm/min):"))
+                            .on_hover_text(t(
+                                "Z軸を材料へ切り込む際（プランジ）の下降速度です。刃先保護のため送り速度より遅めを推奨します。",
+                                "Z-axis plunge speed into material. Slower than XY feed rate is recommended to protect the tool.",
+                            ));
                         changed |= ui
                             .add(
                                 egui::DragValue::new(&mut cfg.plunge_feed_rate)
                                     .speed(2.0)
                                     .range(5.0..=1000.0),
                             )
-                            .on_hover_text("Z軸切り込み時の下降速度 (mm/min)")
+                            .on_hover_text(t("Z軸切り込み時の下降速度 (mm/min)", "Z plunge feed rate (mm/min)"))
                             .changed();
                         ui.end_row();
                     });

@@ -3,6 +3,7 @@
 use eframe::egui;
 use std::fs;
 
+use altair_cam::i18n::{is_en, t};
 use crate::core::geometry::{Bounds, Point2};
 use crate::gcode::generator::{parse_gcode_for_sim, GCodeStats, MoveKind, SimSegment};
 
@@ -77,13 +78,18 @@ impl SimulatorState {
             .add_filter("G-Code", &["nc", "gcode", "tap", "txt"])
             .pick_file()
         {
-            let content = fs::read_to_string(&path)
-                .map_err(|e| format!("Gコードの読み込みに失敗しました: {}", e))?;
+            let content = fs::read_to_string(&path).map_err(|e| {
+                if is_en() {
+                    format!("Failed to read G-code: {}", e)
+                } else {
+                    format!("Gコードの読み込みに失敗しました: {}", e)
+                }
+            })?;
             let lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
             let name = path
                 .file_name()
                 .and_then(|n| n.to_str())
-                .unwrap_or("ファイル");
+                .unwrap_or(t("ファイル", "File"));
             self.load_gcode_lines(name, &lines);
         }
         Ok(())
@@ -113,38 +119,50 @@ impl SimulatorState {
     pub fn ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         // コントロールバー
         ui.horizontal(|ui| {
-            ui.label(format!("対象: {}", self.source_label));
+            let src = if self.source_label == "未読込" || self.source_label.is_empty() {
+                t("未読込", "Not loaded")
+            } else {
+                self.source_label.as_str()
+            };
+            ui.label(if is_en() {
+                format!("Target: {}", src)
+            } else {
+                format!("対象: {}", src)
+            });
             ui.separator();
 
             if self.playing {
-                if ui.button("一時停止").clicked() {
+                if ui.button(t("一時停止", "Pause")).clicked() {
                     self.playing = false;
                 }
-            } else if ui.button("再生").clicked() {
+            } else if ui.button(t("再生", "Play")).clicked() {
                 if self.current_step >= self.segments.len() {
                     self.current_step = 0;
                 }
                 self.playing = true;
             }
 
-            if ui.button("最初へ").clicked() {
+            if ui.button(t("最初へ", "Start")).clicked() {
                 self.playing = false;
                 self.current_step = 0;
             }
-            if ui.button("最後へ").clicked() {
+            if ui.button(t("最後へ", "End")).clicked() {
                 self.playing = false;
                 self.current_step = self.segments.len();
             }
 
             ui.separator();
-            ui.label("速度:");
+            ui.label(t("速度:", "Speed:"));
             ui.add(egui::Slider::new(&mut self.speed_steps_per_sec, 5.0..=500.0).logarithmic(true));
-            ui.checkbox(&mut self.show_rapid, "早送り線を表示");
-            ui.checkbox(&mut self.show_true_width, "実寸ツール幅で表示")
-                .on_hover_text("ツール直径に応じた実際の切削幅で軌跡を表示します");
+            ui.checkbox(&mut self.show_rapid, t("早送り線を表示", "Show Rapid Moves"));
+            ui.checkbox(&mut self.show_true_width, t("実寸ツール幅で表示", "True Tool Width"))
+                .on_hover_text(t(
+                    "ツール直径に応じた実際の切削幅で軌跡を表示します",
+                    "Displays toolpaths with the actual cutting width based on tool diameter",
+                ));
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Gコードファイルを開く...").clicked() {
+                if ui.button(t("Gコードファイルを開く...", "Open G-Code File...")).clicked() {
                     let _ = self.load_from_file();
                 }
             });
@@ -153,7 +171,7 @@ impl SimulatorState {
         // 進捗バーと統計
         let max_step = self.segments.len();
         ui.horizontal(|ui| {
-            ui.label("進捗:");
+            ui.label(t("進捗:", "Progress:"));
             let mut step_val = self.current_step;
             if ui
                 .add(egui::Slider::new(&mut step_val, 0..=max_step))
@@ -163,23 +181,42 @@ impl SimulatorState {
                 self.playing = false;
             }
             ui.separator();
-            ui.label(format!(
-                "切削: {:.1} mm | 早送り: {:.1} mm | 推定時間: {:.1} 分",
-                self.stats.cut_distance_mm,
-                self.stats.rapid_distance_mm,
-                self.stats.estimated_minutes
-            ));
+            ui.label(if is_en() {
+                format!(
+                    "Cut: {:.1} mm | Rapid: {:.1} mm | Est. Time: {:.1} min",
+                    self.stats.cut_distance_mm,
+                    self.stats.rapid_distance_mm,
+                    self.stats.estimated_minutes
+                )
+            } else {
+                format!(
+                    "切削: {:.1} mm | 早送り: {:.1} mm | 推定時間: {:.1} 分",
+                    self.stats.cut_distance_mm,
+                    self.stats.rapid_distance_mm,
+                    self.stats.estimated_minutes
+                )
+            });
         });
 
         // ツール現在座標表示
         if self.current_step > 0 && self.current_step <= self.segments.len() {
             let p = self.segments[self.current_step - 1].end;
-            ui.label(format!(
-                "ツール位置: X={:.3} mm  Y={:.3} mm  Z={:.3} mm",
-                p[0], p[1], p[2]
-            ));
+            ui.label(if is_en() {
+                format!(
+                    "Tool Pos: X={:.3} mm  Y={:.3} mm  Z={:.3} mm",
+                    p[0], p[1], p[2]
+                )
+            } else {
+                format!(
+                    "ツール位置: X={:.3} mm  Y={:.3} mm  Z={:.3} mm",
+                    p[0], p[1], p[2]
+                )
+            });
         } else {
-            ui.label("ツール位置: X=0.000 mm  Y=0.000 mm  Z=0.000 mm");
+            ui.label(t(
+                "ツール位置: X=0.000 mm  Y=0.000 mm  Z=0.000 mm",
+                "Tool Pos: X=0.000 mm  Y=0.000 mm  Z=0.000 mm",
+            ));
         }
 
         ui.separator();

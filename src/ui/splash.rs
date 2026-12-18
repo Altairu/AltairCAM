@@ -5,9 +5,9 @@ use std::time::Instant;
 use eframe::egui;
 
 /// 表示時間（秒）
-const DISPLAY_DURATION_SECS: f32 = 2.2;
+const DISPLAY_DURATION_SECS: f32 = 1.5;
 /// フェードアウト時間（秒）
-const FADE_DURATION_SECS: f32 = 0.5;
+const FADE_DURATION_SECS: f32 = 0.3;
 
 /// 起動画面の状態管理
 pub struct SplashState {

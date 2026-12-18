@@ -3,6 +3,7 @@
 use std::sync::{OnceLock, RwLock};
 
 use crate::config::{ProxyConfig, ProxyMode};
+use crate::i18n::{is_en, t};
 
 static GLOBAL_PROXY_CONFIG: OnceLock<RwLock<ProxyConfig>> = OnceLock::new();
 
@@ -51,22 +52,32 @@ pub fn build_agent(cfg: &ProxyConfig) -> Result<ureq::Agent, String> {
     let proxy = match cfg.mode {
         ProxyMode::Direct => None,
         ProxyMode::Environment => match detect_env_proxy() {
-            Some((key, val)) => Some(
-                ureq::Proxy::new(&val)
-                    .map_err(|e| format!("環境変数 {} のプロキシ設定が不正です: {}", key, e))?,
-            ),
+            Some((key, val)) => Some(ureq::Proxy::new(&val).map_err(|e| {
+                if is_en() {
+                    format!("Invalid proxy setting in environment variable {}: {}", key, e)
+                } else {
+                    format!("環境変数 {} のプロキシ設定が不正です: {}", key, e)
+                }
+            })?),
             None => None,
         },
         ProxyMode::System => ureq::Proxy::try_from_env(),
         ProxyMode::Manual => {
             let url = cfg.url.trim();
             if url.is_empty() {
-                return Err("手動プロキシの URL が入力されていません".to_string());
+                return Err(t(
+                    "手動プロキシの URL が入力されていません",
+                    "Manual proxy URL is not entered",
+                )
+                .to_string());
             }
-            Some(
-                ureq::Proxy::new(url)
-                    .map_err(|e| format!("プロキシ URL の形式が不正です: {}", e))?,
-            )
+            Some(ureq::Proxy::new(url).map_err(|e| {
+                if is_en() {
+                    format!("Invalid proxy URL format: {}", e)
+                } else {
+                    format!("プロキシ URL の形式が不正です: {}", e)
+                }
+            })?)
         }
     };
 
@@ -83,23 +94,59 @@ pub fn agent() -> Result<ureq::Agent, String> {
 /// UI 表示用に現在適用されるプロキシ状態を要約する
 pub fn describe_effective_proxy(cfg: &ProxyConfig) -> String {
     match cfg.mode {
-        ProxyMode::Direct => "直接接続（プロキシなし）".to_string(),
+        ProxyMode::Direct => t(
+            "直接接続（プロキシなし）",
+            "Direct connection (no proxy)",
+        )
+        .to_string(),
         ProxyMode::Environment => match detect_env_proxy() {
-            Some((key, val)) => format!("環境変数 {} を使用: {}", key, val),
-            None => "環境変数未設定のため直接接続".to_string(),
+            Some((key, val)) => {
+                if is_en() {
+                    format!("Using environment variable {}: {}", key, val)
+                } else {
+                    format!("環境変数 {} を使用: {}", key, val)
+                }
+            }
+            None => t(
+                "環境変数未設定のため直接接続",
+                "Direct connection (no proxy env vars set)",
+            )
+            .to_string(),
         },
         ProxyMode::System => match ureq::Proxy::try_from_env() {
-            Some(p) => format!("OS / 環境設定から検出: {}", p.uri()),
-            None => "OS / 環境設定にプロキシなし（直接接続）".to_string(),
+            Some(p) => {
+                if is_en() {
+                    format!("Detected from OS / env settings: {}", p.uri())
+                } else {
+                    format!("OS / 環境設定から検出: {}", p.uri())
+                }
+            }
+            None => t(
+                "OS / 環境設定にプロキシなし（直接接続）",
+                "No OS / env proxy found (direct connection)",
+            )
+            .to_string(),
         },
         ProxyMode::Manual => {
             let url = cfg.url.trim();
             if url.is_empty() {
-                "プロキシ URL が未入力です".to_string()
+                t("プロキシ URL が未入力です", "Proxy URL is empty").to_string()
             } else {
                 match ureq::Proxy::new(url) {
-                    Ok(_) => format!("手動プロキシを使用: {}", url),
-                    Err(e) => format!("プロキシ URL が不正です: {}", e),
+                    Ok(_) => {
+                        if is_en() {
+                            format!("Using manual proxy: {}", url)
+                        } else {
+                            format!("手動プロキシを使用: {}", url)
+                        }
+                    }
+                    Err(e) => {
+                        if is_en() {
+                            format!("Invalid proxy URL: {}", e)
+                        } else {
+                            format!("プロキシ URL が不正です: {}", e)
+                        }
+                    }
                 }
             }
         }

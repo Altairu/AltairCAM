@@ -2,6 +2,7 @@
 
 use altair_cam::acp::{discover_acp_agents, fetch_acp_models, AcpModelInfo, DetectedAcpAgent};
 use altair_cam::ai::{send_chat_message, AiAction, AiProviderKind, AiResponse, AiSettings, ChatMessage};
+use altair_cam::i18n::{is_en, t};
 use eframe::egui;
 use std::sync::mpsc;
 use std::thread;
@@ -89,9 +90,19 @@ pub fn render_chat_panel(
             match res {
                 Ok((models, current)) => {
                     if models.is_empty() {
-                        state.acp_models_status = Some("モデル一覧が空です（デフォルト使用）".to_string());
+                        state.acp_models_status = Some(
+                            t(
+                                "モデル一覧が空です（デフォルト使用）",
+                                "Model list is empty (using default)",
+                            )
+                            .to_string(),
+                        );
                     } else {
-                        state.acp_models_status = Some(format!("{} 件取得", models.len()));
+                        state.acp_models_status = Some(if is_en() {
+                            format!("{} fetched", models.len())
+                        } else {
+                            format!("{} 件取得", models.len())
+                        });
                     }
                     state.acp_models = models;
                     if state.settings.acp_model.trim().is_empty() {
@@ -101,7 +112,11 @@ pub fn render_chat_panel(
                     }
                 }
                 Err(e) => {
-                    state.acp_models_status = Some(format!("取得失敗: {}", e));
+                    state.acp_models_status = Some(if is_en() {
+                        format!("Fetch failed: {}", e)
+                    } else {
+                        format!("取得失敗: {}", e)
+                    });
                 }
             }
         }
@@ -117,16 +132,24 @@ pub fn render_chat_panel(
         .min_size(260.0)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.heading("AI アシスタント (プレリリース)");
+                ui.heading(t("AI アシスタント (プレリリース)", "AI Assistant (Pre-release)"));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("×").on_hover_text("閉じる").clicked() {
+                    if ui.button("×").on_hover_text(t("閉じる", "Close")).clicked() {
                         state.open = false;
                     }
-                    if ui.button("クリア").on_hover_text("会話履歴を消去").clicked() {
+                    if ui
+                        .button(t("クリア", "Clear"))
+                        .on_hover_text(t("会話履歴を消去", "Clear chat history"))
+                        .clicked()
+                    {
                         state.messages.clear();
                         state.last_error = None;
                     }
-                    let cfg_label = if state.show_settings { "設定▲" } else { "設定▼" };
+                    let cfg_label = if state.show_settings {
+                        t("設定▲", "Settings▲")
+                    } else {
+                        t("設定▼", "Settings▼")
+                    };
                     if ui.button(cfg_label).clicked() {
                         state.show_settings = !state.show_settings;
                     }
@@ -136,13 +159,13 @@ pub fn render_chat_panel(
 
             if state.show_settings {
                 egui::Frame::group(ui.style()).show(ui, |ui| {
-                    ui.label("プロバイダ設定（ローカル保存）");
+                    ui.label(t("プロバイダ設定（ローカル保存）", "Provider Settings (Saved Locally)"));
                     ui.horizontal_wrapped(|ui| {
                         let prev = state.settings.provider;
                         ui.selectable_value(
                             &mut state.settings.provider,
                             AiProviderKind::OpenAiCompatible,
-                            "OpenAI互換 / Ollama",
+                            t("OpenAI互換 / Ollama", "OpenAI-Compatible / Ollama"),
                         );
                         ui.selectable_value(
                             &mut state.settings.provider,
@@ -152,7 +175,7 @@ pub fn render_chat_panel(
                         ui.selectable_value(
                             &mut state.settings.provider,
                             AiProviderKind::Acp,
-                            "ACP (外部CLI / 実験的)",
+                            t("ACP (外部CLI / 実験的)", "ACP (External CLI / Exp.)"),
                         );
                         if prev != state.settings.provider {
                             match state.settings.provider {
@@ -204,14 +227,18 @@ pub fn render_chat_panel(
                             state.acp_scanned = true;
                         }
                         ui.horizontal(|ui| {
-                            if ui.button("PC内を自動検索").clicked() {
+                            if ui.button(t("PC内を自動検索", "Auto-Detect")).clicked() {
                                 state.detected_acp_agents = discover_acp_agents();
                                 state.acp_scanned = true;
                             }
-                            ui.small(format!("{} 件検出", state.detected_acp_agents.len()));
+                            ui.small(if is_en() {
+                                format!("{} found", state.detected_acp_agents.len())
+                            } else {
+                                format!("{} 件検出", state.detected_acp_agents.len())
+                            });
                         });
                         if !state.detected_acp_agents.is_empty() {
-                            ui.label("検出済み (クリックで適用):");
+                            ui.label(t("検出済み (クリックで適用):", "Detected (click to apply):"));
                             ui.horizontal_wrapped(|ui| {
                                 for agent in &state.detected_acp_agents {
                                     let selected = state.settings.acp_command == agent.command;
@@ -224,26 +251,33 @@ pub fn render_chat_panel(
                                 }
                             });
                         } else {
-                            ui.small("インストール済みのACPエージェントが見つかりませんでした。下の欄に直接入力できます。");
+                            ui.small(t(
+                                "インストール済みのACPエージェントが見つかりませんでした。下の欄に直接入力できます。",
+                                "No installed ACP agents found. You can enter the command below manually.",
+                            ));
                         }
-                        ui.label("コマンド:");
+                        ui.label(t("コマンド:", "Command:"));
                         ui.add(
                             egui::TextEdit::singleline(&mut state.settings.acp_command)
                                 .desired_width(f32::INFINITY),
                         );
-                        ui.label("引数:");
+                        ui.label(t("引数:", "Arguments:"));
                         ui.add(
                             egui::TextEdit::singleline(&mut state.settings.acp_args)
                                 .desired_width(f32::INFINITY),
                         );
                         ui.horizontal(|ui| {
-                            ui.label("モデル:");
+                            ui.label(t("モデル:", "Model:"));
                             if ui
-                                .add_enabled(!state.acp_models_loading, egui::Button::new("一覧を取得"))
+                                .add_enabled(
+                                    !state.acp_models_loading,
+                                    egui::Button::new(t("一覧を取得", "Fetch Models")),
+                                )
                                 .clicked()
                             {
                                 state.acp_models_loading = true;
-                                state.acp_models_status = Some("取得中...".to_string());
+                                state.acp_models_status =
+                                    Some(t("取得中...", "Fetching...").to_string());
                                 let cmd = state.settings.acp_command.clone();
                                 let args = state.settings.acp_args.clone();
                                 let ctx_clone = ui.ctx().clone();
@@ -260,7 +294,7 @@ pub fn render_chat_panel(
                             }
                         });
                         let selected_label = if state.settings.acp_model.trim().is_empty() {
-                            "デフォルト (自動)".to_string()
+                            t("デフォルト (自動)", "Default (Auto)").to_string()
                         } else {
                             state.acp_models
                                 .iter()
@@ -275,7 +309,7 @@ pub fn render_chat_panel(
                                 ui.selectable_value(
                                     &mut state.settings.acp_model,
                                     String::new(),
-                                    "デフォルト (自動)",
+                                    t("デフォルト (自動)", "Default (Auto)"),
                                 );
                                 for m in &state.acp_models {
                                     ui.selectable_value(
@@ -285,14 +319,20 @@ pub fn render_chat_panel(
                                     );
                                 }
                             });
-                        ui.small("PC にインストール済みの ACP 対応 CLI エージェントを起動して対話します。");
+                        ui.small(t(
+                            "PC にインストール済みの ACP 対応 CLI エージェントを起動して対話します。",
+                            "Launches an installed ACP-compatible CLI agent on your PC.",
+                        ));
                     } else {
                         ui.label("Model:");
                         ui.add(
                             egui::TextEdit::singleline(&mut state.settings.model)
                                 .desired_width(f32::INFINITY),
                         );
-                        ui.label("API Key (ローカルLLMは空欄可):");
+                        ui.label(t(
+                            "API Key (ローカルLLMは空欄可):",
+                            "API Key (optional for local LLM):",
+                        ));
                         ui.add(
                             egui::TextEdit::singleline(&mut state.settings.api_key)
                                 .password(true)
@@ -301,11 +341,12 @@ pub fn render_chat_panel(
                     }
 
                     ui.horizontal(|ui| {
-                        if ui.button("設定を保存").clicked() {
+                        if ui.button(t("設定を保存", "Save Settings")).clicked() {
                             if let Some(path) = AiSettings::default_settings_path() {
                                 match state.settings.save_to_file(&path) {
                                     Ok(()) => {
-                                        state.settings_status = Some("保存しました".to_string());
+                                        state.settings_status =
+                                            Some(t("保存しました", "Saved").to_string());
                                     }
                                     Err(e) => {
                                         state.settings_status = Some(e);
@@ -328,16 +369,20 @@ pub fn render_chat_panel(
                 .stick_to_bottom(true)
                 .show(ui, |ui| {
                     if state.messages.is_empty() {
-                        ui.label(
+                        ui.label(t(
                             "現在の基板サイズ・DRC結果・切削設定をもとに質問や設定変更ができます。\n\n\
                              例:\n\
                              ・「B_Cuの工具径を0.2mm、2周に変更して」\n\
                              ・「DRCの未絶縁箇所を減らすにはどうしたらいい？」",
-                        );
+                            "Ask questions or change cutting settings based on your current board size, DRC results, and parameters.\n\n\
+                             Examples:\n\
+                             - \"Change B_Cu tool diameter to 0.2mm and 2 passes\"\n\
+                             - \"How can I reduce DRC unmachinable areas?\"",
+                        ));
                     }
                     for msg in &state.messages {
                         let is_user = msg.role == "user";
-                        let header = if is_user { "あなた" } else { "AI" };
+                        let header = if is_user { t("あなた", "You") } else { "AI" };
                         let dark = ui.visuals().dark_mode;
                         let fill = if is_user {
                             if dark {
@@ -364,7 +409,7 @@ pub fn render_chat_panel(
                     if state.in_progress {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label("応答を待っています...");
+                            ui.label(t("応答を待っています...", "Waiting for response..."));
                         });
                     }
                 });
@@ -381,7 +426,10 @@ pub fn render_chat_panel(
                     egui::TextEdit::multiline(&mut state.input_text)
                         .desired_rows(2)
                         .desired_width(ui.available_width() - 60.0)
-                        .hint_text("メッセージを入力 (Ctrl+Enter で送信)"),
+                        .hint_text(t(
+                            "メッセージを入力 (Ctrl+Enter で送信)",
+                            "Type a message (Ctrl+Enter to send)",
+                        )),
                 );
                 if resp.has_focus()
                     && ui.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Enter))
@@ -391,7 +439,7 @@ pub fn render_chat_panel(
                 if ui
                     .add_enabled(
                         !state.in_progress && !state.input_text.trim().is_empty(),
-                        egui::Button::new("送信"),
+                        egui::Button::new(t("送信", "Send")),
                     )
                     .clicked()
                 {

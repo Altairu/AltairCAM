@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 
+use altair_cam::i18n::{is_en, t};
 use crate::config::{AppProjectConfig, ProxyMode};
 use crate::updater::UpdateInfo;
 
@@ -45,9 +46,9 @@ pub enum IssueKind {
 impl IssueKind {
     fn label(self) -> &'static str {
         match self {
-            Self::Bug => "バグ報告",
-            Self::Feature => "機能要望",
-            Self::Question => "質問・その他",
+            Self::Bug => t("バグ報告", "Bug Report"),
+            Self::Feature => t("機能要望", "Feature Request"),
+            Self::Question => t("質問・その他", "Question / Other"),
         }
     }
 
@@ -316,41 +317,50 @@ fn render_proxy_settings_dialog(
     let mut open = true;
     let mut changed = false;
 
-    egui::Window::new("プロキシ設定")
+    egui::Window::new(t("プロキシ設定", "Proxy Settings"))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
         .default_width(440.0)
         .show(ctx, |ui| {
-            ui.label("自動アップデート確認や AI チャットの HTTP 通信で使用するプロキシを設定します。");
+            ui.label(t(
+                "自動アップデート確認や AI チャットの HTTP 通信で使用するプロキシを設定します。",
+                "Configure the proxy used for update checks and AI chat HTTP requests.",
+            ));
             ui.add_space(6.0);
 
             changed |= ui
                 .radio_value(
                     &mut config.proxy.mode,
                     ProxyMode::Environment,
-                    "環境変数を参照（初期設定: ALL_PROXY / HTTPS_PROXY / HTTP_PROXY）",
+                    t(
+                        "環境変数を参照（初期設定: ALL_PROXY / HTTPS_PROXY / HTTP_PROXY）",
+                        "Use environment variables (Default: ALL_PROXY / HTTPS_PROXY / HTTP_PROXY)",
+                    ),
                 )
                 .changed();
             changed |= ui
                 .radio_value(
                     &mut config.proxy.mode,
                     ProxyMode::System,
-                    "OS のプロキシ設定を参照（Windows インターネット設定 / 環境変数）",
+                    t(
+                        "OS のプロキシ設定を参照（Windows インターネット設定 / 環境変数）",
+                        "Use OS proxy settings (Windows Internet Settings / env vars)",
+                    ),
                 )
                 .changed();
             changed |= ui
                 .radio_value(
                     &mut config.proxy.mode,
                     ProxyMode::Manual,
-                    "手動で指定",
+                    t("手動で指定", "Manual"),
                 )
                 .changed();
             changed |= ui
                 .radio_value(
                     &mut config.proxy.mode,
                     ProxyMode::Direct,
-                    "プロキシを使用しない（直接接続）",
+                    t("プロキシを使用しない（直接接続）", "No proxy (Direct connection)"),
                 )
                 .changed();
 
@@ -363,17 +373,20 @@ fn render_proxy_settings_dialog(
                     .num_columns(2)
                     .spacing([10.0, 6.0])
                     .show(ui, |ui| {
-                        ui.label("プロキシ URL:");
+                        ui.label(t("プロキシ URL:", "Proxy URL:"));
                         changed |= ui
                             .add(
                                 egui::TextEdit::singleline(&mut config.proxy.url)
                                     .desired_width(290.0)
-                                    .hint_text("http://proxy.example.com:8080 または socks5://127.0.0.1:1080"),
+                                    .hint_text(t(
+                                        "http://proxy.example.com:8080 または socks5://127.0.0.1:1080",
+                                        "http://proxy.example.com:8080 or socks5://127.0.0.1:1080",
+                                    )),
                             )
                             .changed();
                         ui.end_row();
 
-                        ui.label("除外ホスト (NO_PROXY):");
+                        ui.label(t("除外ホスト (NO_PROXY):", "Bypass (NO_PROXY):"));
                         changed |= ui
                             .add(
                                 egui::TextEdit::singleline(&mut config.proxy.no_proxy)
@@ -388,7 +401,11 @@ fn render_proxy_settings_dialog(
             ui.add_space(6.0);
             let status = altair_cam::http_client::describe_effective_proxy(&config.proxy);
             ui.group(|ui| {
-                ui.label(format!("現在の適用状態: {}", status));
+                ui.label(if is_en() {
+                    format!("Effective status: {}", status)
+                } else {
+                    format!("現在の適用状態: {}", status)
+                });
             });
 
             if is_manual && !config.proxy.url.trim().is_empty() {
@@ -399,7 +416,7 @@ fn render_proxy_settings_dialog(
 
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if ui.button("閉じる").clicked() {
+                if ui.button(t("閉じる", "Close")).clicked() {
                     dialogs.show_proxy_settings = false;
                 }
             });
@@ -424,28 +441,32 @@ fn render_help_dialog(ctx: &egui::Context, dialogs: &mut DialogsState) {
     }
 
     let mut open = true;
-    egui::Window::new("ヘルプ / パラメーター解説")
+    egui::Window::new(t("ヘルプ / パラメーター解説", "Help / Parameter Guide"))
         .open(&mut open)
         .collapsible(false)
         .resizable(true)
         .default_size([640.0, 520.0])
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut dialogs.help_tab, HelpTab::BasicUsage, "基本操作");
+                ui.selectable_value(
+                    &mut dialogs.help_tab,
+                    HelpTab::BasicUsage,
+                    t("基本操作", "Basic Usage"),
+                );
                 ui.selectable_value(
                     &mut dialogs.help_tab,
                     HelpTab::Parameters,
-                    "パラメーター解説",
+                    t("パラメーター解説", "Parameters"),
                 );
                 ui.selectable_value(
                     &mut dialogs.help_tab,
                     HelpTab::FileFormat,
-                    "対応ファイル / KiCad出力",
+                    t("対応ファイル / KiCad出力", "File Formats / KiCad"),
                 );
                 ui.selectable_value(
                     &mut dialogs.help_tab,
                     HelpTab::AiAndMcp,
-                    "AIチャット / CLI・MCP",
+                    t("AIチャット / CLI・MCP", "AI Chat / CLI & MCP"),
                 );
             });
             ui.separator();
@@ -682,7 +703,7 @@ fn render_license_dialog(ctx: &egui::Context, dialogs: &mut DialogsState) {
     }
 
     let mut open = true;
-    egui::Window::new("ライセンス・権利情報")
+    egui::Window::new(t("ライセンス・権利情報", "License & Attribution"))
         .open(&mut open)
         .collapsible(false)
         .resizable(true)
@@ -697,12 +718,12 @@ fn render_license_dialog(ctx: &egui::Context, dialogs: &mut DialogsState) {
                 ui.selectable_value(
                     &mut dialogs.license_tab,
                     LicenseTab::Attribution,
-                    "帰属表示 (FlatCAM)",
+                    t("帰属表示 (FlatCAM)", "Attribution (FlatCAM)"),
                 );
                 ui.selectable_value(
                     &mut dialogs.license_tab,
                     LicenseTab::ThirdParty,
-                    "使用ライブラリ (OSS)",
+                    t("使用ライブラリ (OSS)", "Third-Party OSS"),
                 );
             });
             ui.separator();
@@ -711,7 +732,10 @@ fn render_license_dialog(ctx: &egui::Context, dialogs: &mut DialogsState) {
                 .auto_shrink([false, false])
                 .show(ui, |ui| match dialogs.license_tab {
                     LicenseTab::AltairCam => {
-                        ui.label("AltairCAM は MIT License のもとで公開されています。");
+                        ui.label(t(
+                            "AltairCAM は MIT License のもとで公開されています。",
+                            "AltairCAM is released under the MIT License.",
+                        ));
                         ui.add_space(6.0);
                         ui.add(
                             egui::TextEdit::multiline(&mut LICENSE_TEXT.to_string())
@@ -721,7 +745,10 @@ fn render_license_dialog(ctx: &egui::Context, dialogs: &mut DialogsState) {
                         );
                     }
                     LicenseTab::Attribution => {
-                        ui.label("アルゴリズムの参考元および帰属表示です。");
+                        ui.label(t(
+                            "アルゴリズムの参考元および帰属表示です。",
+                            "Algorithm references and attribution.",
+                        ));
                         ui.add_space(6.0);
                         ui.add(
                             egui::TextEdit::multiline(&mut ATTRIBUTION_TEXT.to_string())
@@ -731,7 +758,10 @@ fn render_license_dialog(ctx: &egui::Context, dialogs: &mut DialogsState) {
                         );
                     }
                     LicenseTab::ThirdParty => {
-                        ui.label("AltairCAM は以下のオープンソースライブラリを使用しています。");
+                        ui.label(t(
+                            "AltairCAM は以下のオープンソースライブラリを使用しています。",
+                            "AltairCAM uses the following open-source libraries.",
+                        ));
                         ui.add_space(6.0);
                         let libs: &[(&str, &str, &str)] = &[
                             ("eframe / egui", "GUIフレームワーク", "MIT / Apache-2.0"),
@@ -1062,35 +1092,42 @@ fn render_about_dialog(
     }
 
     let mut open = true;
-    egui::Window::new("バージョン情報")
+    egui::Window::new(t("バージョン情報", "About"))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
         .show(ctx, |ui| {
             ui.heading("AltairCAM");
-            ui.label(format!("バージョン: {}", env!("APP_VERSION")));
-            ui.label("Rust製 PCB CNC用 CAMソフトウェア");
+            ui.label(if is_en() {
+                format!("Version: {}", env!("APP_VERSION"))
+            } else {
+                format!("バージョン: {}", env!("APP_VERSION"))
+            });
+            ui.label(t(
+                "Rust製 PCB CNC用 CAMソフトウェア",
+                "PCB CNC CAM Software written in Rust",
+            ));
             ui.add_space(4.0);
             ui.label("Copyright (c) 2026 Altairu");
-            ui.label("ライセンス: MIT License");
+            ui.label(t("ライセンス: MIT License", "License: MIT License"));
             ui.add_space(6.0);
             ui.checkbox(
                 &mut config.auto_check_updates,
-                "起動時に自動更新を確認する",
+                t("起動時に自動更新を確認する", "Check for updates on startup"),
             );
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if ui.button("ライセンス・権利情報...").clicked() {
+                if ui.button(t("ライセンス・権利情報...", "License & Attribution...")).clicked() {
                     dialogs.show_license = true;
                 }
-                if ui.button("問題を報告...").clicked() {
+                if ui.button(t("問題を報告...", "Report Issue...")).clicked() {
                     dialogs.show_about = false;
                     dialogs.issue_report.open_with_capture(ctx);
                 }
             });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.hyperlink_to("GitHub リポジトリ", GITHUB_REPO_URL);
+                ui.hyperlink_to(t("GitHub リポジトリ", "GitHub Repository"), GITHUB_REPO_URL);
                 ui.hyperlink_to("Issues", GITHUB_ISSUES_URL);
             });
         });
@@ -1110,16 +1147,23 @@ fn render_update_dialog(
 ) {
     if let Some(info) = update_dialog.clone() {
         let mut open = true;
-        egui::Window::new("アップデートが利用可能です")
+        egui::Window::new(t("アップデートが利用可能です", "Update Available"))
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
             .default_width(420.0)
             .show(ctx, |ui| {
-                ui.label(format!(
-                    "現在: v{}  ->  最新: v{}",
-                    info.current_version, info.latest_version
-                ));
+                ui.label(if is_en() {
+                    format!(
+                        "Current: v{}  ->  Latest: v{}",
+                        info.current_version, info.latest_version
+                    )
+                } else {
+                    format!(
+                        "現在: v{}  ->  最新: v{}",
+                        info.current_version, info.latest_version
+                    )
+                });
                 ui.separator();
                 egui::ScrollArea::vertical()
                     .max_height(180.0)
@@ -1134,9 +1178,9 @@ fn render_update_dialog(
                 ui.horizontal(|ui| {
                     if let Some(ref dl_url) = info.exe_download_url {
                         let btn_text = if updating_in_progress {
-                            "更新中..."
+                            t("更新中...", "Updating...")
                         } else {
-                            "ダウンロードして更新"
+                            t("ダウンロードして更新", "Download and Update")
                         };
                         if ui
                             .add_enabled(!updating_in_progress, egui::Button::new(btn_text))
@@ -1145,7 +1189,7 @@ fn render_update_dialog(
                             on_start_update_install(dl_url.clone());
                         }
                     }
-                    ui.hyperlink_to("リリースページを開く", &info.html_url);
+                    ui.hyperlink_to(t("リリースページを開く", "Open Release Page"), &info.html_url);
                 });
             });
         if !open && !updating_in_progress {
