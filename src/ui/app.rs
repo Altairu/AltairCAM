@@ -6,13 +6,11 @@ use std::thread;
 use eframe::egui;
 
 use altair_cam::ai::AiAction;
+use altair_cam::engine::CamEngine;
 use crate::config::{AppProjectConfig, EdgeCutMode, EdgeGapMode, LayerConfig, ToolPreset};
-use crate::core::excellon::ExcellonParser;
-use crate::core::geometry::{Bounds, DrillData, DrillHole, Geometry, Point2, Toolpath};
-use crate::core::gerber::GerberParser;
-use crate::core::mirror::{mirror_drill_data, mirror_geometry, MirrorAxis};
-use crate::core::toolpath::{DrcReport, ToolpathGenerator};
-use crate::gcode::generator::{parse_gcode_for_sim, GCodeGenerator, GCodeSettings, GCodeStats};
+use crate::core::geometry::Point2;
+use crate::core::mirror::MirrorAxis;
+use crate::gcode::generator::GCodeGenerator;
 use crate::ui::chat_panel::{render_chat_panel, ChatPanelState};
 use crate::ui::dialogs::{self, DialogsState, HelpTab};
 use crate::ui::preview_2d::{Preview2DParams, Preview2DState};
@@ -28,6 +26,16 @@ enum LayerTab {
     Drill,
 }
 
+impl LayerTab {
+    fn as_engine_layer(self) -> &'static str {
+        match self {
+            LayerTab::BCu => "b_cu",
+            LayerTab::EdgeCuts => "edge_cuts",
+            LayerTab::Drill => "drill",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ViewTab {
     Preview2D,
@@ -41,27 +49,10 @@ enum UpdateMessage {
 }
 
 pub struct AltairCamApp {
-    config: AppProjectConfig,
+    engine: CamEngine,
     active_layer_tab: LayerTab,
     active_view_tab: ViewTab,
 
-    // パース済みデータ
-    b_cu_data: Option<Geometry>,
-    edge_cuts_data: Option<Geometry>,
-    drill_data: Option<DrillData>,
-
-    // 生成済みツールパス（プレビュー用・出力用）
-    b_cu_toolpaths: Vec<Toolpath>,
-    edge_toolpaths: Vec<Toolpath>,
-    drill_ordered_holes: Vec<DrillHole>,
-    drill_plunge_holes: Vec<DrillHole>,
-    drill_mill_toolpaths: Vec<Toolpath>,
-
-    // 加工時間統計・DRC・プリセット状態
-    b_cu_stats: GCodeStats,
-    edge_stats: GCodeStats,
-    drill_stats: GCodeStats,
-    drc_report: Option<DrcReport>,
     selected_preset_idx: usize,
     new_preset_name: String,
 
@@ -88,21 +79,9 @@ impl AltairCamApp {
             .unwrap_or_default();
 
         let mut app = Self {
-            config,
+            engine: CamEngine::new(config),
             active_layer_tab: LayerTab::BCu,
             active_view_tab: ViewTab::Preview2D,
-            b_cu_data: None,
-            edge_cuts_data: None,
-            drill_data: None,
-            b_cu_toolpaths: Vec::new(),
-            edge_toolpaths: Vec::new(),
-            drill_ordered_holes: Vec::new(),
-            drill_plunge_holes: Vec::new(),
-            drill_mill_toolpaths: Vec::new(),
-            b_cu_stats: GCodeStats::default(),
-            edge_stats: GCodeStats::default(),
-            drill_stats: GCodeStats::default(),
-            drc_report: None,
             selected_preset_idx: 0,
             new_preset_name: String::new(),
             preview_2d: Preview2DState::default(),
@@ -118,7 +97,7 @@ impl AltairCamApp {
             splash: SplashState::new(),
         };
 
-        if app.config.auto_check_updates {
+        if app.engine.config.auto_check_updates {
             app.start_update_check(false, cc.egui_ctx.clone());
         }
 
@@ -134,96 +113,20 @@ impl AltairCamApp {
 
     fn save_default_config(&self) {
         if let Some(path) = AppProjectConfig::default_config_path() {
-            let _ = self.config.save_to_file(path);
+            let _ = self.engine.config.save_to_file(path);
         }
     }
 
     fn build_ai_context_json(&self) -> String {
-        let b = self.total_bounds();
-        let bounds_val = if b.is_valid() {
-            serde_json::json!({
-                "width_mm": b.width(),
-                "height_mm": b.height(),
-                "min_x": b.min_x,
-                "min_y": b.min_y,
-                "max_x": b.max_x,
-                "max_y": b.max_y,
-            })
-        } else {
-            serde_json::Value::Null
-        };
-        let drc_val = self.drc_report.as_ref().map(|r| {
-            serde_json::json!({
-                "min_trace_width_mm": r.min_trace_width_mm,
-                "min_clearance_mm": r.min_clearance_mm,
-                "uncut_bridges_count": r.uncut_bridges.len(),
-                "narrow_traces_count": r.narrow_traces.len(),
-            })
-        });
-        serde_json::to_string_pretty(&serde_json::json!({
-            "config": self.config,
-            "bounds": bounds_val,
-            "b_cu_loaded": self.b_cu_data.is_some(),
-            "edge_cuts_loaded": self.edge_cuts_data.is_some(),
-            "drill_loaded": self.drill_data.is_some(),
-            "drc": drc_val,
-        }))
-        .unwrap_or_else(|_| "{}".to_string())
+        serde_json::to_string_pretty(&self.engine.get_state()).unwrap_or_else(|_| "{}".to_string())
     }
 
     fn apply_ai_actions(&mut self, actions: Vec<AiAction>) {
-        if actions.is_empty() {
-            return;
-        }
-        let mut changed = false;
-        for action in actions {
-            match action {
-                AiAction::UpdateLayerConfig { layer, patch } => {
-                    if let Some(patch_obj) = patch.as_object() {
-                        let target = match layer.to_ascii_lowercase().as_str() {
-                            "b_cu" | "bcu" => Some(&mut self.config.b_cu),
-                            "edge_cuts" | "edge" => Some(&mut self.config.edge_cuts),
-                            "drill" => Some(&mut self.config.drill),
-                            _ => None,
-                        };
-                        if let Some(target_cfg) = target {
-                            if let Ok(mut val) = serde_json::to_value(&*target_cfg) {
-                                if let Some(obj) = val.as_object_mut() {
-                                    for (k, v) in patch_obj {
-                                        obj.insert(k.clone(), v.clone());
-                                    }
-                                }
-                                if let Ok(updated) = serde_json::from_value::<LayerConfig>(val) {
-                                    *target_cfg = updated;
-                                    self.log(format!("AI により {} の設定を更新しました", layer));
-                                    changed = true;
-                                }
-                            }
-                        }
-                    }
-                }
-                AiAction::ApplyPreset { preset_name } => {
-                    if let Some(preset) = self
-                        .config
-                        .presets
-                        .iter()
-                        .find(|p| p.name == preset_name)
-                        .cloned()
-                    {
-                        match preset.target_layer.to_ascii_lowercase().as_str() {
-                            "b_cu" | "bcu" => self.config.b_cu.apply_preset(&preset),
-                            "edge_cuts" | "edge" => self.config.edge_cuts.apply_preset(&preset),
-                            "drill" => self.config.drill.apply_preset(&preset),
-                            _ => {}
-                        }
-                        self.log(format!("AI によりプリセット '{}' を適用しました", preset_name));
-                        changed = true;
-                    }
-                }
-            }
+        let (changed, logs) = self.engine.apply_ai_actions(actions);
+        for msg in logs {
+            self.log(msg);
         }
         if changed {
-            self.regenerate_all_toolpaths();
             self.save_default_config();
         }
     }
@@ -306,292 +209,40 @@ impl AltairCamApp {
         }
     }
 
-    fn total_bounds(&self) -> Bounds {
-        let mut b = Bounds::empty();
-        if self.config.b_cu.enabled {
-            if let Some(g) = &self.b_cu_data {
-                b.merge(&g.bounds());
-            }
-        }
-        if self.config.edge_cuts.enabled {
-            if let Some(g) = &self.edge_cuts_data {
-                b.merge(&g.bounds());
-            }
-        }
-        if self.config.drill.enabled {
-            if let Some(d) = &self.drill_data {
-                b.merge(&d.bounds());
-            }
-        }
-        b
-    }
-
     fn load_all_files(&mut self) {
-        self.b_cu_data = None;
-        self.edge_cuts_data = None;
-        self.drill_data = None;
-        self.b_cu_toolpaths.clear();
-        self.edge_toolpaths.clear();
-        self.drill_ordered_holes.clear();
-        self.drill_plunge_holes.clear();
-        self.drill_mill_toolpaths.clear();
-        self.drc_report = None;
-        self.b_cu_stats = GCodeStats::default();
-        self.edge_stats = GCodeStats::default();
-        self.drill_stats = GCodeStats::default();
-
-        if self.config.b_cu.enabled && !self.config.b_cu.filepath.is_empty() {
-            match GerberParser::parse_file(&self.config.b_cu.filepath) {
-                Ok(g) => {
-                    self.log(format!("B_Cu 読込: {}", g.summary()));
-                    self.b_cu_data = Some(g);
-                }
-                Err(e) => self.log(format!("B_Cu エラー: {}", e)),
-            }
+        let logs = self.engine.load_files_best_effort();
+        for msg in logs {
+            self.log(msg);
         }
-
-        if self.config.edge_cuts.enabled && !self.config.edge_cuts.filepath.is_empty() {
-            match GerberParser::parse_file(&self.config.edge_cuts.filepath) {
-                Ok(g) => {
-                    self.log(format!("Edge_Cuts 読込: {}", g.summary()));
-                    self.edge_cuts_data = Some(g);
-                }
-                Err(e) => self.log(format!("Edge_Cuts エラー: {}", e)),
-            }
-        }
-
-        if self.config.drill.enabled && !self.config.drill.filepath.is_empty() {
-            match ExcellonParser::parse_file(&self.config.drill.filepath) {
-                Ok(d) => {
-                    self.log(format!("Drill 読込: {}", d.summary()));
-                    self.drill_data = Some(d);
-                }
-                Err(e) => self.log(format!("Drill エラー: {}", e)),
-            }
-        }
-
-        // 反転処理（統一バウンディングボックス中心を基準）
-        let bounds = self.total_bounds();
-        if bounds.is_valid() {
-            let center = bounds.center();
-            if let Some(ref mut g) = self.b_cu_data {
-                let axis = self.config.b_cu.mirror_axis;
-                if axis != MirrorAxis::None {
-                    let r = if axis == MirrorAxis::X { center.y } else { center.x };
-                    *g = mirror_geometry(g, axis, r);
-                }
-            }
-            if let Some(ref mut g) = self.edge_cuts_data {
-                let axis = self.config.edge_cuts.mirror_axis;
-                if axis != MirrorAxis::None {
-                    let r = if axis == MirrorAxis::X { center.y } else { center.x };
-                    *g = mirror_geometry(g, axis, r);
-                }
-            }
-            if let Some(ref mut d) = self.drill_data {
-                let axis = self.config.drill.mirror_axis;
-                if axis != MirrorAxis::None {
-                    let r = if axis == MirrorAxis::X { center.y } else { center.x };
-                    *d = mirror_drill_data(d, axis, r);
-                }
-            }
-
-            if self.config.zero_origin_on_load {
-                self.shift_origin_to_zero();
-            }
-        }
-
-        self.regenerate_all_toolpaths();
         self.preview_2d.needs_fit = true;
         self.save_default_config();
     }
 
     fn shift_origin_to_zero(&mut self) {
-        let bounds = self.total_bounds();
-        if !bounds.is_valid() {
-            return;
+        if let Some(msg) = self.engine.shift_origin_to_zero() {
+            self.log(msg);
         }
-        let dx = -bounds.min_x;
-        let dy = -bounds.min_y;
-        if dx.abs() < 1e-6 && dy.abs() < 1e-6 {
-            return;
-        }
-        if let Some(ref mut g) = self.b_cu_data {
-            g.translate(dx, dy);
-        }
-        if let Some(ref mut g) = self.edge_cuts_data {
-            g.translate(dx, dy);
-        }
-        if let Some(ref mut d) = self.drill_data {
-            d.translate(dx, dy);
-        }
-        self.log(format!("原点を左下に移動しました (dx={:.2}, dy={:.2})", dx, dy));
     }
 
     fn run_b_cu_drc(&mut self) {
-        if !self.config.b_cu.drc_enabled {
-            self.drc_report = None;
-            return;
-        }
-        if let Some(ref g) = self.b_cu_data {
-            let gen = ToolpathGenerator::new(self.config.b_cu.tool_diameter);
-            let report = gen.run_drc(g, self.config.b_cu.drc_min_trace_width);
-            if !report.uncut_bridges.is_empty() || !report.narrow_traces.is_empty() {
-                self.log(format!(
-                    "DRC チェック: 加工不能 {} 件, 細線 {} 件",
-                    report.uncut_bridges.len(),
-                    report.narrow_traces.len()
-                ));
-            }
-            self.drc_report = Some(report);
-        } else {
-            self.drc_report = None;
+        if let Some(msg) = self.engine.refresh_drc() {
+            self.log(msg);
         }
     }
 
     fn update_gcode_stats(&mut self) {
-        self.b_cu_stats = if self.config.b_cu.enabled {
-            self.build_gcode_for_tab(LayerTab::BCu)
-                .map(|lines| parse_gcode_for_sim(&lines).1)
-                .unwrap_or_default()
-        } else {
-            GCodeStats::default()
-        };
-
-        self.edge_stats = if self.config.edge_cuts.enabled {
-            self.build_gcode_for_tab(LayerTab::EdgeCuts)
-                .map(|lines| parse_gcode_for_sim(&lines).1)
-                .unwrap_or_default()
-        } else {
-            GCodeStats::default()
-        };
-
-        self.drill_stats = if self.config.drill.enabled {
-            self.build_gcode_for_tab(LayerTab::Drill)
-                .map(|lines| parse_gcode_for_sim(&lines).1)
-                .unwrap_or_default()
-        } else {
-            GCodeStats::default()
-        };
+        self.engine.update_stats();
     }
 
     fn regenerate_all_toolpaths(&mut self) {
-        if let Some(ref g) = self.b_cu_data {
-            let gen = ToolpathGenerator::new(self.config.b_cu.tool_diameter);
-            self.b_cu_toolpaths = gen.generate_isolation_toolpaths(
-                g,
-                self.config.b_cu.isolation_passes,
-                self.config.b_cu.isolation_overlap,
-                self.config.b_cu.optimize_toolpath,
-            );
-            self.log(format!("B_Cu パス生成: {} ループ", self.b_cu_toolpaths.len()));
-            self.run_b_cu_drc();
-        } else {
-            self.b_cu_toolpaths.clear();
-            self.drc_report = None;
+        let logs = self.engine.regenerate_all();
+        for msg in logs {
+            self.log(msg);
         }
-
-        if let Some(ref g) = self.edge_cuts_data {
-            let gen = ToolpathGenerator::new(self.config.edge_cuts.tool_diameter);
-            self.edge_toolpaths = gen.generate_edge_cuts_toolpaths_with_options(
-                g,
-                self.config.edge_cuts.edge_cut_mode,
-                self.config.edge_cuts.edge_margin,
-                self.config.edge_cuts.edge_gap_mode,
-                self.config.edge_cuts.edge_gap_size,
-                self.config.edge_cuts.optimize_toolpath,
-            );
-            self.log(format!("Edge_Cuts パス生成: {} パス", self.edge_toolpaths.len()));
-        } else {
-            self.edge_toolpaths.clear();
-        }
-
-        if let Some(ref d) = self.drill_data {
-            if self.config.drill.optimize_toolpath {
-                let (ordered, orig, opt) = ToolpathGenerator::optimize_drill_holes(d);
-                self.drill_ordered_holes = ordered;
-                if orig > 0.0 {
-                    let pct = ((orig - opt) / orig) * 100.0;
-                    self.log(format!(
-                        "Drill 最適化: {:.1}mm -> {:.1}mm ({:.1}% 削減)",
-                        orig, opt, pct
-                    ));
-                }
-            } else {
-                self.drill_ordered_holes = d.holes.clone();
-            }
-
-            if self.config.drill.mill_holes {
-                let gen = ToolpathGenerator::new(self.config.drill.tool_diameter);
-                let (plunge, mill_paths) =
-                    gen.split_and_generate_mill_holes(&self.drill_ordered_holes);
-                self.drill_plunge_holes = plunge;
-                self.drill_mill_toolpaths = mill_paths;
-                self.log(format!(
-                    "Drill MillHoles: 通常穴 {} 個, くり抜き円パス {} 周",
-                    self.drill_plunge_holes.len(),
-                    self.drill_mill_toolpaths.len()
-                ));
-            } else {
-                self.drill_plunge_holes = self.drill_ordered_holes.clone();
-                self.drill_mill_toolpaths.clear();
-            }
-        } else {
-            self.drill_ordered_holes.clear();
-            self.drill_plunge_holes.clear();
-            self.drill_mill_toolpaths.clear();
-        }
-
-        self.update_gcode_stats();
     }
 
     fn build_gcode_for_tab(&self, tab: LayerTab) -> Result<Vec<String>, String> {
-        let cfg = match tab {
-            LayerTab::BCu => &self.config.b_cu,
-            LayerTab::EdgeCuts => &self.config.edge_cuts,
-            LayerTab::Drill => &self.config.drill,
-        };
-
-        let settings = GCodeSettings {
-            feed_rate: cfg.feed_rate,
-            rapid_feed_rate: cfg.rapid_feed_rate,
-            plunge_feed_rate: cfg.plunge_feed_rate,
-            travel_z: cfg.travel_z,
-            safe_z: cfg.safe_z,
-            cut_z: cfg.cut_depth,
-            pass_depth: cfg.pass_depth,
-            spindle_speed: cfg.spindle_speed,
-        };
-        let gen = GCodeGenerator::new(settings);
-
-        match tab {
-            LayerTab::BCu => {
-                if self.b_cu_toolpaths.is_empty() {
-                    return Err("B_Cu のツールパスがありません。先にファイルを読み込んでください。".to_string());
-                }
-                Ok(gen.generate_paths_gcode(&self.b_cu_toolpaths, 0.005))
-            }
-            LayerTab::EdgeCuts => {
-                if self.edge_toolpaths.is_empty() {
-                    return Err("Edge_Cuts のツールパスがありません。先にファイルを読み込んでください。".to_string());
-                }
-                Ok(gen.generate_paths_gcode(&self.edge_toolpaths, 0.005))
-            }
-            LayerTab::Drill => {
-                let Some(d) = &self.drill_data else {
-                    return Err("Drill データがありません。先にファイルを読み込んでください。".to_string());
-                };
-                if cfg.mill_holes {
-                    Ok(gen.generate_drill_and_mill_gcode(
-                        &self.drill_plunge_holes,
-                        &d.slots,
-                        &self.drill_mill_toolpaths,
-                    ))
-                } else {
-                    Ok(gen.generate_drill_gcode(&self.drill_ordered_holes, &d.slots))
-                }
-            }
-        }
+        self.engine.build_gcode_lines(tab.as_engine_layer())
     }
 
     fn export_gcode_for_tab(&mut self, tab: LayerTab) {
@@ -625,9 +276,9 @@ impl AltairCamApp {
             return;
         };
         let targets = [
-            (LayerTab::BCu, "b_cu.nc", self.config.b_cu.enabled),
-            (LayerTab::EdgeCuts, "edge_cuts.nc", self.config.edge_cuts.enabled),
-            (LayerTab::Drill, "drill.nc", self.config.drill.enabled),
+            (LayerTab::BCu, "b_cu.nc", self.engine.config.b_cu.enabled),
+            (LayerTab::EdgeCuts, "edge_cuts.nc", self.engine.config.edge_cuts.enabled),
+            (LayerTab::Drill, "drill.nc", self.engine.config.drill.enabled),
         ];
         for (tab, filename, enabled) in targets {
             if !enabled {
@@ -664,7 +315,7 @@ impl eframe::App for AltairCamApp {
                             .add_filter("JSON", &["json"])
                             .save_file()
                         {
-                            match self.config.save_to_file(&path) {
+                            match self.engine.config.save_to_file(&path) {
                                 Ok(()) => self.log(format!("設定保存: {}", path.display())),
                                 Err(e) => self.log(e),
                             }
@@ -678,7 +329,7 @@ impl eframe::App for AltairCamApp {
                         {
                             match AppProjectConfig::load_from_file(&path) {
                                 Ok(cfg) => {
-                                    self.config = cfg;
+                                    self.engine.config = cfg;
                                     self.log(format!("設定読込: {}", path.display()));
                                     self.load_all_files();
                                 }
@@ -766,7 +417,7 @@ impl eframe::App for AltairCamApp {
                         self.preview_2d.needs_fit = true;
                     }
                 });
-                ui.checkbox(&mut self.config.zero_origin_on_load, "読込時に自動で原点を(0,0)に合わせる");
+                ui.checkbox(&mut self.engine.config.zero_origin_on_load, "読込時に自動で原点を(0,0)に合わせる");
                 ui.separator();
 
                 // レイヤー切替タブ
@@ -817,19 +468,19 @@ impl eframe::App for AltairCamApp {
                         let changed = match tab {
                             LayerTab::BCu => Self::layer_settings_ui(
                                 ui,
-                                &mut self.config.b_cu,
+                                &mut self.engine.config.b_cu,
                                 LayerTab::BCu,
                                 &["gbr", "gtl", "gbl"],
                             ),
                             LayerTab::EdgeCuts => Self::layer_settings_ui(
                                 ui,
-                                &mut self.config.edge_cuts,
+                                &mut self.engine.config.edge_cuts,
                                 LayerTab::EdgeCuts,
                                 &["gbr", "gm1", "gko"],
                             ),
                             LayerTab::Drill => Self::layer_settings_ui(
                                 ui,
-                                &mut self.config.drill,
+                                &mut self.engine.config.drill,
                                 LayerTab::Drill,
                                 &["drl", "txt", "xln"],
                             ),
@@ -857,16 +508,18 @@ impl eframe::App for AltairCamApp {
                                 match self.build_gcode_for_tab(tab) {
                                     Ok(lines) => {
                                         let (label, tool_dia) = match tab {
-                                            LayerTab::BCu => {
-                                                ("B_Cu", self.config.b_cu.tool_diameter)
-                                            }
+                                            LayerTab::BCu => (
+                                                "B_Cu",
+                                                self.engine.config.b_cu.tool_diameter,
+                                            ),
                                             LayerTab::EdgeCuts => (
                                                 "Edge_Cuts",
-                                                self.config.edge_cuts.tool_diameter,
+                                                self.engine.config.edge_cuts.tool_diameter,
                                             ),
-                                            LayerTab::Drill => {
-                                                ("Drill", self.config.drill.tool_diameter)
-                                            }
+                                            LayerTab::Drill => (
+                                                "Drill",
+                                                self.engine.config.drill.tool_diameter,
+                                            ),
                                         };
                                         self.simulator
                                             .load_gcode_lines_with_tool(label, &lines, tool_dia);
@@ -898,19 +551,19 @@ impl eframe::App for AltairCamApp {
             });
             ui.separator();
 
-            let bounds = self.total_bounds();
-            let b_cu = if self.config.b_cu.enabled {
-                self.b_cu_data.as_ref()
+            let bounds = self.engine.total_bounds();
+            let b_cu = if self.engine.config.b_cu.enabled {
+                self.engine.b_cu_data.as_ref()
             } else {
                 None
             };
-            let edge = if self.config.edge_cuts.enabled {
-                self.edge_cuts_data.as_ref()
+            let edge = if self.engine.config.edge_cuts.enabled {
+                self.engine.edge_cuts_data.as_ref()
             } else {
                 None
             };
-            let drill = if self.config.drill.enabled {
-                self.drill_data.as_ref()
+            let drill = if self.engine.config.drill.enabled {
+                self.engine.drill_data.as_ref()
             } else {
                 None
             };
@@ -918,11 +571,13 @@ impl eframe::App for AltairCamApp {
             match self.active_view_tab {
                 ViewTab::Preview2D => {
                     let drill_pts: Vec<Point2> = self
+                        .engine
                         .drill_plunge_holes
                         .iter()
                         .map(|h| h.position)
                         .collect();
                     let drc_violations = self
+                        .engine
                         .drc_report
                         .as_ref()
                         .map(|r| r.all_violations())
@@ -931,13 +586,13 @@ impl eframe::App for AltairCamApp {
                         b_cu,
                         edge_cuts: edge,
                         drill,
-                        b_cu_paths: &self.b_cu_toolpaths,
-                        edge_paths: &self.edge_toolpaths,
+                        b_cu_paths: &self.engine.b_cu_toolpaths,
+                        edge_paths: &self.engine.edge_toolpaths,
                         drill_order: &drill_pts,
-                        drill_mill_paths: &self.drill_mill_toolpaths,
-                        b_cu_tool_dia: self.config.b_cu.tool_diameter,
-                        edge_tool_dia: self.config.edge_cuts.tool_diameter,
-                        drill_tool_dia: self.config.drill.tool_diameter,
+                        drill_mill_paths: &self.engine.drill_mill_toolpaths,
+                        b_cu_tool_dia: self.engine.config.b_cu.tool_diameter,
+                        edge_tool_dia: self.engine.config.edge_cuts.tool_diameter,
+                        drill_tool_dia: self.engine.config.drill.tool_diameter,
                         drc_violations: &drc_violations,
                         total_bounds: bounds,
                     };
@@ -949,11 +604,11 @@ impl eframe::App for AltairCamApp {
                         b_cu,
                         edge,
                         drill,
-                        &self.b_cu_toolpaths,
-                        &self.edge_toolpaths,
-                        self.config.b_cu.cut_depth,
-                        self.config.edge_cuts.cut_depth,
-                        self.config.drill.cut_depth,
+                        &self.engine.b_cu_toolpaths,
+                        &self.engine.edge_toolpaths,
+                        self.engine.config.b_cu.cut_depth,
+                        self.engine.config.edge_cuts.cut_depth,
+                        self.engine.config.drill.cut_depth,
                         bounds,
                     );
                 }
@@ -987,6 +642,7 @@ impl AltairCamApp {
     fn preset_selector_ui(&mut self, ui: &mut egui::Ui, tab: LayerTab) {
         let target_layer = Self::layer_name(tab);
         let matching_indices: Vec<usize> = self
+            .engine
             .config
             .presets
             .iter()
@@ -1002,14 +658,15 @@ impl AltairCamApp {
                     if !matching_indices.contains(&self.selected_preset_idx) {
                         self.selected_preset_idx = matching_indices[0];
                     }
-                    let selected_name = self.config.presets[self.selected_preset_idx].name.clone();
+                    let selected_name =
+                        self.engine.config.presets[self.selected_preset_idx].name.clone();
                     ui.horizontal(|ui| {
                         egui::ComboBox::from_id_salt(format!("preset_combo_{:?}", tab))
-                            .selected_text(selected_name)
+                            .selected_text(&selected_name)
                             .width(170.0)
                             .show_ui(ui, |ui| {
                                 for &idx in &matching_indices {
-                                    let name = &self.config.presets[idx].name;
+                                    let name = &self.engine.config.presets[idx].name;
                                     ui.selectable_value(&mut self.selected_preset_idx, idx, name);
                                 }
                             });
@@ -1018,22 +675,20 @@ impl AltairCamApp {
                             .on_hover_text("選択中のプリセット条件をこのレイヤーに反映します")
                             .clicked()
                         {
-                            let preset = self.config.presets[self.selected_preset_idx].clone();
-                            match tab {
-                                LayerTab::BCu => self.config.b_cu.apply_preset(&preset),
-                                LayerTab::EdgeCuts => self.config.edge_cuts.apply_preset(&preset),
-                                LayerTab::Drill => self.config.drill.apply_preset(&preset),
+                            match self.engine.apply_preset(&selected_name) {
+                                Ok(_) => {
+                                    self.save_default_config();
+                                    self.log(format!("プリセット適用: {}", selected_name));
+                                }
+                                Err(e) => self.log(e),
                             }
-                            self.save_default_config();
-                            self.regenerate_all_toolpaths();
-                            self.log(format!("プリセット適用: {}", preset.name));
                         }
                         if ui
                             .button("削除")
                             .on_hover_text("選択中のプリセットを削除します")
                             .clicked()
                         {
-                            let removed = self.config.presets.remove(self.selected_preset_idx);
+                            let removed = self.engine.config.presets.remove(self.selected_preset_idx);
                             self.selected_preset_idx = 0;
                             self.save_default_config();
                             self.log(format!("プリセット削除: {}", removed.name));
@@ -1058,14 +713,14 @@ impl AltairCamApp {
                         let trimmed = self.new_preset_name.trim().to_string();
                         if !trimmed.is_empty() {
                             let cfg = match tab {
-                                LayerTab::BCu => &self.config.b_cu,
-                                LayerTab::EdgeCuts => &self.config.edge_cuts,
-                                LayerTab::Drill => &self.config.drill,
+                                LayerTab::BCu => &self.engine.config.b_cu,
+                                LayerTab::EdgeCuts => &self.engine.config.edge_cuts,
+                                LayerTab::Drill => &self.engine.config.drill,
                             };
                             let preset =
                                 ToolPreset::from_layer(trimmed.clone(), target_layer, cfg);
-                            self.config.presets.push(preset);
-                            self.selected_preset_idx = self.config.presets.len() - 1;
+                            self.engine.config.presets.push(preset);
+                            self.selected_preset_idx = self.engine.config.presets.len() - 1;
                             self.new_preset_name.clear();
                             self.save_default_config();
                             self.log(format!("プリセット保存: {}", trimmed));
@@ -1081,14 +736,14 @@ impl AltairCamApp {
             ui.horizontal(|ui| {
                 ui.strong("DRC チェック結果 (B_Cu)");
                 if ui
-                    .checkbox(&mut self.config.b_cu.drc_enabled, "有効")
+                    .checkbox(&mut self.engine.config.b_cu.drc_enabled, "有効")
                     .on_hover_text("チェックを外すと DRC 検査と警告表示をオフにできます")
                     .changed()
                 {
                     self.save_default_config();
                     self.run_b_cu_drc();
                 }
-                if self.config.b_cu.drc_enabled
+                if self.engine.config.b_cu.drc_enabled
                     && ui
                         .small_button("再チェック")
                         .on_hover_text("現在のツール径と基準値でクリアランス・細線を再検査します")
@@ -1098,12 +753,12 @@ impl AltairCamApp {
                 }
             });
 
-            if !self.config.b_cu.drc_enabled {
+            if !self.engine.config.b_cu.drc_enabled {
                 ui.label("DRC チェックは無効になっています。");
                 return;
             }
 
-            if let Some(ref rep) = self.drc_report {
+            if let Some(ref rep) = self.engine.drc_report {
                 let width_str = rep
                     .min_trace_width_mm
                     .map(|v| format!("{:.3} mm", v))
@@ -1144,13 +799,13 @@ impl AltairCamApp {
 
     fn stats_summary_ui(&self, ui: &mut egui::Ui, tab: LayerTab) {
         let cur = match tab {
-            LayerTab::BCu => &self.b_cu_stats,
-            LayerTab::EdgeCuts => &self.edge_stats,
-            LayerTab::Drill => &self.drill_stats,
+            LayerTab::BCu => &self.engine.b_cu_stats,
+            LayerTab::EdgeCuts => &self.engine.edge_stats,
+            LayerTab::Drill => &self.engine.drill_stats,
         };
-        let total_min = self.b_cu_stats.estimated_minutes
-            + self.edge_stats.estimated_minutes
-            + self.drill_stats.estimated_minutes;
+        let total_min = self.engine.b_cu_stats.estimated_minutes
+            + self.engine.edge_stats.estimated_minutes
+            + self.engine.drill_stats.estimated_minutes;
 
         ui.add_space(4.0);
         ui.group(|ui| {
@@ -1459,7 +1114,7 @@ impl AltairCamApp {
         dialogs::render_all_dialogs(
             ctx,
             &mut self.dialogs,
-            &mut self.config,
+            &mut self.engine.config,
             &self.logs,
             &mut self.update_dialog,
             &self.update_status_text,

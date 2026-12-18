@@ -3,6 +3,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::ai::AiAction;
 use crate::config::{AppProjectConfig, LayerConfig};
 use crate::core::excellon::ExcellonParser;
 use crate::core::geometry::{Bounds, DrillData, DrillHole, Geometry, Toolpath};
@@ -132,24 +133,7 @@ impl CamEngine {
         }
     }
 
-    /// ガーバーおよびドリルファイルを読み込む
-    pub fn load_files(
-        &mut self,
-        b_cu: Option<String>,
-        edge_cuts: Option<String>,
-        drill: Option<String>,
-    ) -> Result<Vec<String>, String> {
-        if let Some(p) = b_cu {
-            self.config.b_cu.filepath = p;
-        }
-        if let Some(p) = edge_cuts {
-            self.config.edge_cuts.filepath = p;
-        }
-        if let Some(p) = drill {
-            self.config.drill.filepath = p;
-        }
-
-        let mut logs = Vec::new();
+    fn clear_loaded_data(&mut self) {
         self.b_cu_data = None;
         self.edge_cuts_data = None;
         self.drill_data = None;
@@ -159,28 +143,12 @@ impl CamEngine {
         self.drill_plunge_holes.clear();
         self.drill_mill_toolpaths.clear();
         self.drc_report = None;
+        self.b_cu_stats = GCodeStats::default();
+        self.edge_stats = GCodeStats::default();
+        self.drill_stats = GCodeStats::default();
+    }
 
-        if self.config.b_cu.enabled && !self.config.b_cu.filepath.is_empty() {
-            let g = GerberParser::parse_file(&self.config.b_cu.filepath)
-                .map_err(|e| format!("B_Cu 読込エラー: {}", e))?;
-            logs.push(format!("B_Cu 読込: {}", g.summary()));
-            self.b_cu_data = Some(g);
-        }
-
-        if self.config.edge_cuts.enabled && !self.config.edge_cuts.filepath.is_empty() {
-            let g = GerberParser::parse_file(&self.config.edge_cuts.filepath)
-                .map_err(|e| format!("Edge_Cuts 読込エラー: {}", e))?;
-            logs.push(format!("Edge_Cuts 読込: {}", g.summary()));
-            self.edge_cuts_data = Some(g);
-        }
-
-        if self.config.drill.enabled && !self.config.drill.filepath.is_empty() {
-            let d = ExcellonParser::parse_file(&self.config.drill.filepath)
-                .map_err(|e| format!("Drill 読込エラー: {}", e))?;
-            logs.push(format!("Drill 読込: {}", d.summary()));
-            self.drill_data = Some(d);
-        }
-
+    fn finalize_loaded_data(&mut self, logs: &mut Vec<String>) {
         let bounds = self.total_bounds();
         if bounds.is_valid() {
             let center = bounds.center();
@@ -207,8 +175,7 @@ impl CamEngine {
             }
 
             if self.config.zero_origin_on_load {
-                let shifted = self.shift_origin_to_zero();
-                if let Some(msg) = shifted {
+                if let Some(msg) = self.shift_origin_to_zero() {
                     logs.push(msg);
                 }
             }
@@ -216,7 +183,90 @@ impl CamEngine {
 
         let regen_logs = self.regenerate_all();
         logs.extend(regen_logs);
+    }
+
+    /// ガーバーおよびドリルファイルを読み込む
+    pub fn load_files(
+        &mut self,
+        b_cu: Option<String>,
+        edge_cuts: Option<String>,
+        drill: Option<String>,
+    ) -> Result<Vec<String>, String> {
+        if let Some(p) = b_cu {
+            self.config.b_cu.filepath = p;
+        }
+        if let Some(p) = edge_cuts {
+            self.config.edge_cuts.filepath = p;
+        }
+        if let Some(p) = drill {
+            self.config.drill.filepath = p;
+        }
+
+        let mut logs = Vec::new();
+        self.clear_loaded_data();
+
+        if self.config.b_cu.enabled && !self.config.b_cu.filepath.is_empty() {
+            let g = GerberParser::parse_file(&self.config.b_cu.filepath)
+                .map_err(|e| format!("B_Cu 読込エラー: {}", e))?;
+            logs.push(format!("B_Cu 読込: {}", g.summary()));
+            self.b_cu_data = Some(g);
+        }
+
+        if self.config.edge_cuts.enabled && !self.config.edge_cuts.filepath.is_empty() {
+            let g = GerberParser::parse_file(&self.config.edge_cuts.filepath)
+                .map_err(|e| format!("Edge_Cuts 読込エラー: {}", e))?;
+            logs.push(format!("Edge_Cuts 読込: {}", g.summary()));
+            self.edge_cuts_data = Some(g);
+        }
+
+        if self.config.drill.enabled && !self.config.drill.filepath.is_empty() {
+            let d = ExcellonParser::parse_file(&self.config.drill.filepath)
+                .map_err(|e| format!("Drill 読込エラー: {}", e))?;
+            logs.push(format!("Drill 読込: {}", d.summary()));
+            self.drill_data = Some(d);
+        }
+
+        self.finalize_loaded_data(&mut logs);
         Ok(logs)
+    }
+
+    /// GUI 向け: 個別ファイルのエラーでも中断せず残りを読み込む
+    pub fn load_files_best_effort(&mut self) -> Vec<String> {
+        let mut logs = Vec::new();
+        self.clear_loaded_data();
+
+        if self.config.b_cu.enabled && !self.config.b_cu.filepath.is_empty() {
+            match GerberParser::parse_file(&self.config.b_cu.filepath) {
+                Ok(g) => {
+                    logs.push(format!("B_Cu 読込: {}", g.summary()));
+                    self.b_cu_data = Some(g);
+                }
+                Err(e) => logs.push(format!("B_Cu エラー: {}", e)),
+            }
+        }
+
+        if self.config.edge_cuts.enabled && !self.config.edge_cuts.filepath.is_empty() {
+            match GerberParser::parse_file(&self.config.edge_cuts.filepath) {
+                Ok(g) => {
+                    logs.push(format!("Edge_Cuts 読込: {}", g.summary()));
+                    self.edge_cuts_data = Some(g);
+                }
+                Err(e) => logs.push(format!("Edge_Cuts エラー: {}", e)),
+            }
+        }
+
+        if self.config.drill.enabled && !self.config.drill.filepath.is_empty() {
+            match ExcellonParser::parse_file(&self.config.drill.filepath) {
+                Ok(d) => {
+                    logs.push(format!("Drill 読込: {}", d.summary()));
+                    self.drill_data = Some(d);
+                }
+                Err(e) => logs.push(format!("Drill エラー: {}", e)),
+            }
+        }
+
+        self.finalize_loaded_data(&mut logs);
+        logs
     }
 
     /// 全レイヤーのツールパス・DRC・統計を再計算する
@@ -232,11 +282,8 @@ impl CamEngine {
                 self.config.b_cu.optimize_toolpath,
             );
             logs.push(format!("B_Cu パス生成: {} ループ", self.b_cu_toolpaths.len()));
-            if self.config.b_cu.drc_enabled {
-                let report = gen.run_drc(g, self.config.b_cu.drc_min_trace_width);
-                self.drc_report = Some(report);
-            } else {
-                self.drc_report = None;
+            if let Some(msg) = self.refresh_drc() {
+                logs.push(msg);
             }
         } else {
             self.b_cu_toolpaths.clear();
@@ -276,6 +323,11 @@ impl CamEngine {
                     gen.split_and_generate_mill_holes(&self.drill_ordered_holes);
                 self.drill_plunge_holes = plunge;
                 self.drill_mill_toolpaths = mill_paths;
+                logs.push(format!(
+                    "Drill MillHoles: 通常穴 {} 個, くり抜き円パス {} 周",
+                    self.drill_plunge_holes.len(),
+                    self.drill_mill_toolpaths.len()
+                ));
             } else {
                 self.drill_plunge_holes = self.drill_ordered_holes.clone();
                 self.drill_mill_toolpaths.clear();
@@ -288,6 +340,32 @@ impl CamEngine {
 
         self.update_stats();
         logs
+    }
+
+    /// B_Cu の DRC 設定に応じて DRC を再実行する
+    pub fn refresh_drc(&mut self) -> Option<String> {
+        if !self.config.b_cu.drc_enabled {
+            self.drc_report = None;
+            return None;
+        }
+        if let Some(ref g) = self.b_cu_data {
+            let gen = ToolpathGenerator::new(self.config.b_cu.tool_diameter);
+            let report = gen.run_drc(g, self.config.b_cu.drc_min_trace_width);
+            let msg = if !report.uncut_bridges.is_empty() || !report.narrow_traces.is_empty() {
+                Some(format!(
+                    "DRC チェック: 加工不能 {} 件, 細線 {} 件",
+                    report.uncut_bridges.len(),
+                    report.narrow_traces.len()
+                ))
+            } else {
+                None
+            };
+            self.drc_report = Some(report);
+            msg
+        } else {
+            self.drc_report = None;
+            None
+        }
     }
 
     /// DRCチェックを実行する
@@ -309,8 +387,7 @@ impl CamEngine {
         Ok(summary)
     }
 
-    /// レイヤー設定を部分更新し、ツールパスを再生成する
-    pub fn update_layer_config(
+    fn apply_layer_config_patch(
         &mut self,
         layer: &str,
         patch: Value,
@@ -336,12 +413,21 @@ impl CamEngine {
         let updated: LayerConfig = serde_json::from_value(current_val)
             .map_err(|e| format!("設定値の形式が不正です: {}", e))?;
         *target = updated.clone();
+        Ok(updated)
+    }
+
+    /// レイヤー設定を部分更新し、ツールパスを再生成する
+    pub fn update_layer_config(
+        &mut self,
+        layer: &str,
+        patch: Value,
+    ) -> Result<LayerConfig, String> {
+        let updated = self.apply_layer_config_patch(layer, patch)?;
         self.regenerate_all();
         Ok(updated)
     }
 
-    /// 登録済みプリセットを適用する
-    pub fn apply_preset(&mut self, preset_name: &str) -> Result<LayerConfig, String> {
+    fn apply_preset_only(&mut self, preset_name: &str) -> Result<LayerConfig, String> {
         let preset = self
             .config
             .presets
@@ -350,23 +436,58 @@ impl CamEngine {
             .cloned()
             .ok_or_else(|| format!("プリセット '{}' が見つかりません", preset_name))?;
 
-        let updated = match preset.target_layer.to_ascii_lowercase().as_str() {
+        match preset.target_layer.to_ascii_lowercase().as_str() {
             "b_cu" | "bcu" => {
                 self.config.b_cu.apply_preset(&preset);
-                self.config.b_cu.clone()
+                Ok(self.config.b_cu.clone())
             }
             "edge_cuts" | "edge" => {
                 self.config.edge_cuts.apply_preset(&preset);
-                self.config.edge_cuts.clone()
+                Ok(self.config.edge_cuts.clone())
             }
             "drill" => {
                 self.config.drill.apply_preset(&preset);
-                self.config.drill.clone()
+                Ok(self.config.drill.clone())
             }
-            _ => return Err(format!("プリセットの target_layer が不正です: {}", preset.target_layer)),
-        };
+            _ => Err(format!("プリセットの target_layer が不正です: {}", preset.target_layer)),
+        }
+    }
+
+    /// 登録済みプリセットを適用する
+    pub fn apply_preset(&mut self, preset_name: &str) -> Result<LayerConfig, String> {
+        let updated = self.apply_preset_only(preset_name)?;
         self.regenerate_all();
         Ok(updated)
+    }
+
+    /// AI からの設定変更アクションをまとめて適用し、変更があればツールパスを再生成する
+    pub fn apply_ai_actions(&mut self, actions: Vec<AiAction>) -> (bool, Vec<String>) {
+        if actions.is_empty() {
+            return (false, Vec::new());
+        }
+        let mut changed = false;
+        let mut logs = Vec::new();
+        for action in actions {
+            match action {
+                AiAction::UpdateLayerConfig { layer, patch } => {
+                    if self.apply_layer_config_patch(&layer, patch).is_ok() {
+                        logs.push(format!("AI により {} の設定を更新しました", layer));
+                        changed = true;
+                    }
+                }
+                AiAction::ApplyPreset { preset_name } => {
+                    if self.apply_preset_only(&preset_name).is_ok() {
+                        logs.push(format!("AI によりプリセット '{}' を適用しました", preset_name));
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if changed {
+            let regen_logs = self.regenerate_all();
+            logs.extend(regen_logs);
+        }
+        (changed, logs)
     }
 
     /// 現在のプロジェクト状態サマリーを取得する
@@ -421,7 +542,7 @@ impl CamEngine {
         })
     }
 
-    fn build_gcode_lines(&self, layer: &str) -> Result<Vec<String>, String> {
+    pub fn build_gcode_lines(&self, layer: &str) -> Result<Vec<String>, String> {
         let normalized = layer.to_ascii_lowercase();
         let cfg = match normalized.as_str() {
             "b_cu" | "bcu" => &self.config.b_cu,
@@ -474,7 +595,7 @@ impl CamEngine {
         }
     }
 
-    fn update_stats(&mut self) {
+    pub fn update_stats(&mut self) {
         self.b_cu_stats = if self.config.b_cu.enabled {
             self.build_gcode_lines("b_cu")
                 .map(|lines| parse_gcode_for_sim(&lines).1)
@@ -498,21 +619,27 @@ impl CamEngine {
         };
     }
 
-    fn total_bounds(&self) -> Bounds {
+    pub fn total_bounds(&self) -> Bounds {
         let mut bounds = Bounds::empty();
-        if let Some(ref g) = self.b_cu_data {
-            bounds.merge(&g.bounds());
+        if self.config.b_cu.enabled {
+            if let Some(ref g) = self.b_cu_data {
+                bounds.merge(&g.bounds());
+            }
         }
-        if let Some(ref g) = self.edge_cuts_data {
-            bounds.merge(&g.bounds());
+        if self.config.edge_cuts.enabled {
+            if let Some(ref g) = self.edge_cuts_data {
+                bounds.merge(&g.bounds());
+            }
         }
-        if let Some(ref d) = self.drill_data {
-            bounds.merge(&d.bounds());
+        if self.config.drill.enabled {
+            if let Some(ref d) = self.drill_data {
+                bounds.merge(&d.bounds());
+            }
         }
         bounds
     }
 
-    fn shift_origin_to_zero(&mut self) -> Option<String> {
+    pub fn shift_origin_to_zero(&mut self) -> Option<String> {
         let bounds = self.total_bounds();
         if !bounds.is_valid() {
             return None;
@@ -572,5 +699,27 @@ mod tests {
             .apply_preset(&preset_name)
             .expect("プリセット適用に成功すること");
         assert!((applied.tool_diameter - expected_td).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_apply_ai_actions() {
+        let mut engine = CamEngine::new(AppProjectConfig::default());
+        let preset_name = engine.config.presets[1].name.clone();
+        let expected_td = engine.config.presets[1].tool_diameter;
+
+        let (changed, logs) = engine.apply_ai_actions(vec![
+            AiAction::ApplyPreset {
+                preset_name: preset_name.clone(),
+            },
+            AiAction::UpdateLayerConfig {
+                layer: "b_cu".to_string(),
+                patch: json!({ "isolation_passes": 4 }),
+            },
+        ]);
+
+        assert!(changed);
+        assert_eq!(logs.len(), 2);
+        assert_eq!(engine.config.b_cu.isolation_passes, 4);
+        assert!((engine.config.b_cu.tool_diameter - expected_td).abs() < 1e-6);
     }
 }
