@@ -170,7 +170,7 @@ impl SimulatorState {
 
         let rx = px * cy - py * sy;
         let ry = px * sy + py * cy;
-        let ry2 = ry * cp - pz * sp;
+        let ry2 = ry * cp + pz * sp;
 
         egui::pos2(
             screen_center.x + self.pan_3d.x + rx * self.zoom_3d,
@@ -621,9 +621,10 @@ mod tests {
 
         let cw = sim.bounds.center();
         let sc = egui::pos2(400.0, 300.0);
+        let p_above = sim.project_3d(cw.x, cw.y, 5.0, cw, sc);
         let p_top = sim.project_3d(cw.x, cw.y, 0.0, cw, sc);
         let p_bot = sim.project_3d(cw.x, cw.y, -1.8, cw, sc);
-        // Z が変化すると投影後の画面 Y 座標が変化する
-        assert!((p_bot.y - p_top.y).abs() > 1.0);
+        // 初期 pitch=0.75 では Z+ が画面上方向（y小）、Z- が画面下方向（y大）へ投影される
+        assert!(p_above.y < p_top.y && p_top.y < p_bot.y);
     }
 }

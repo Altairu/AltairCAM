@@ -49,7 +49,7 @@ impl Preview3DState {
         let ry = px * sy + py * cy;
 
         // X軸回りのPitch回転
-        let ry2 = ry * cp - pz * sp;
+        let ry2 = ry * cp + pz * sp;
         let rz2 = ry * sp + pz * cp;
         let _ = rz2;
 
