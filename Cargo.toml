@@ -1,9 +1,10 @@
 [package]
 name = "altair_cam"
-version = "2.4.3"
+version = "2.4.4"
 edition = "2021"
 description = "PCB CNC CAM Software"
 authors = ["Altairu"]
+license = "GPL-3.0-or-later"
 
 [lib]
 name = "altair_cam"

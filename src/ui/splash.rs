@@ -174,7 +174,7 @@ impl SplashState {
                             );
                             ui.add_space(10.0);
                             ui.label(
-                                egui::RichText::new("Copyright (c) 2026 Altairu / MIT License")
+                                egui::RichText::new("Copyright (c) 2026 Altairu / GPL-3.0-or-later")
                                     .size(11.0)
                                     .color(copy_color),
                             );

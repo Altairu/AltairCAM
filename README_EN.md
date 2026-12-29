@@ -91,7 +91,7 @@ git push origin v2.0.1
 
 ## License
 
-Released under the [MIT License](LICENSE). See [ATTRIBUTION.md](ATTRIBUTION.md) for algorithm references.
+Released under the [GNU GPL v3 (GPL-3.0-or-later)](LICENSE). See [ATTRIBUTION.md](ATTRIBUTION.md) for algorithm references.
 
 ## Contributing
 

@@ -30,4 +30,4 @@ cargo build
 
 ## ライセンス
 
-AltairCAM に提供されたコントリビューションは、本プロジェクトの [MIT License](LICENSE) のもとで公開されることに同意したものとみなします。アルゴリズムの参考元については [ATTRIBUTION.md](ATTRIBUTION.md) を参照してください。
+AltairCAM に提供されたコントリビューションは、本プロジェクトの [GNU GPL v3 (GPL-3.0-or-later)](LICENSE) のもとで公開されることに同意したものとみなします。アルゴリズムの参考元については [ATTRIBUTION.md](ATTRIBUTION.md) を参照してください。

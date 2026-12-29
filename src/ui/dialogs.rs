@@ -713,7 +713,7 @@ fn render_license_dialog(ctx: &egui::Context, dialogs: &mut DialogsState) {
                 ui.selectable_value(
                     &mut dialogs.license_tab,
                     LicenseTab::AltairCam,
-                    "AltairCAM (MIT)",
+                    "AltairCAM (GPL-3.0-or-later)",
                 );
                 ui.selectable_value(
                     &mut dialogs.license_tab,
@@ -733,8 +733,8 @@ fn render_license_dialog(ctx: &egui::Context, dialogs: &mut DialogsState) {
                 .show(ui, |ui| match dialogs.license_tab {
                     LicenseTab::AltairCam => {
                         ui.label(t(
-                            "AltairCAM は MIT License のもとで公開されています。",
-                            "AltairCAM is released under the MIT License.",
+                            "AltairCAM は GNU GPL v3 (GPL-3.0-or-later) のもとで公開されています。",
+                            "AltairCAM is released under the GNU GPL v3 (GPL-3.0-or-later).",
                         ));
                         ui.add_space(6.0);
                         ui.add(
@@ -1109,7 +1109,7 @@ fn render_about_dialog(
             ));
             ui.add_space(4.0);
             ui.label("Copyright (c) 2026 Altairu");
-            ui.label(t("ライセンス: MIT License", "License: MIT License"));
+            ui.label(t("ライセンス: GNU GPL v3 (GPL-3.0-or-later)", "License: GNU GPL v3 (GPL-3.0-or-later)"));
             ui.add_space(6.0);
             ui.checkbox(
                 &mut config.auto_check_updates,

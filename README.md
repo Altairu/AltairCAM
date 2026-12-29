@@ -91,7 +91,7 @@ git push origin v2.0.1
 
 ## ライセンス
 
-[MIT License](LICENSE) のもとで公開しています。アルゴリズムの参考元については [ATTRIBUTION.md](ATTRIBUTION.md) を参照してください。
+[GNU GPL v3 (GPL-3.0-or-later)](LICENSE) のもとで公開しています。アルゴリズムの参考元については [ATTRIBUTION.md](ATTRIBUTION.md) を参照してください。
 
 ## コントリビューション
 
