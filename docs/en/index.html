@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem("color-scheme") ?? "light dark";
+    } catch {}
+  </script>
+  <title>AltairCAM | PCB CNC CAM Software</title>
+  <meta name="description" content="Rust-based CAM software for milling PCBs designed in KiCad on a CNC machine. Imports Gerber and Excellon drill files and exports G-code.">
+  <meta property="og:title" content="AltairCAM | PCB CNC CAM Software">
+  <meta property="og:description" content="Standalone PCB CNC CAM executable built in Rust. Includes 2D/3D preview, DRC check, built-in AI chat, and CLI/MCP server.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="../assets/media/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <script src="../assets/js/main.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html">
+        <img src="../assets/media/logo.png" alt="" width="34" height="34">
+        <span>AltairCAM</span>
+      </a>
+
+      <nav class="nav-desktop" aria-label="Main navigation">
+        <ul class="nav-links">
+          <li><a href="#features">Features</a></li>
+          <li><a href="#demo">Demo</a></li>
+          <li><a href="#quickstart">Quick Start</a></li>
+          <li><a href="#download">Download</a></li>
+          <li><a href="guide.html">Guide</a></li>
+        </ul>
+
+        <div class="header-actions">
+          <a class="lang-link" href="../index.html" hreflang="ja" lang="ja">日本語</a>
+          <button type="button" class="icon-btn theme-toggle" data-theme-toggle>
+            <span class="theme-option theme-to-dark">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+              <span class="sr-only">Switch to dark theme</span>
+            </span>
+            <span class="theme-option theme-to-light">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+              <span class="sr-only">Switch to light theme</span>
+            </span>
+          </button>
+          <a class="icon-btn" href="https://github.com/Altairu/AltairCAM" target="_blank" rel="noopener noreferrer" aria-label="GitHub repository">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+          </a>
+          <button type="button" class="icon-btn menu-toggle" data-menu-toggle aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <nav class="mobile-menu" id="mobile-menu" aria-label="Mobile navigation">
+    <ul>
+      <li><a href="#features">Features</a></li>
+      <li><a href="#demo">Demo</a></li>
+      <li><a href="#quickstart">Quick Start</a></li>
+      <li><a href="#download">Download</a></li>
+      <li><a href="guide.html">Guide</a></li>
+    </ul>
+  </nav>
+
+  <main id="main-content">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <p class="version-badge">
+            <span>Latest Release</span>
+            <span data-release-version>v2.4.3</span>
+          </p>
+          <h1>Fast, standalone CAM software for PCB CNC milling</h1>
+          <p class="hero-lead">
+            AltairCAM is a Rust-based CAM application for milling printed circuit boards designed in KiCad on a CNC router. Import Gerber and Excellon drill files and export ready-to-run G-code.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/Altairu/AltairCAM/releases/latest" data-download-exe>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>
+              Download for Windows
+            </a>
+            <a class="btn btn-secondary" href="guide.html">Read the Guide</a>
+          </div>
+          <ul class="feature-pills">
+            <li>Standalone Rust EXE</li>
+            <li>No Installation</li>
+            <li>Auto-Update</li>
+            <li>MIT License</li>
+          </ul>
+        </div>
+
+        <div class="window-frame">
+          <div class="window-bar">
+            <span>AltairCAM Preview</span>
+          </div>
+          <div class="window-video-wrap">
+            <video
+              data-hero-video
+              width="1280"
+              height="720"
+              muted
+              autoplay
+              loop
+              playsinline
+              disablepictureinpicture
+              disableremoteplayback
+              preload="metadata"
+              aria-hidden="true"
+            >
+              <source src="../assets/media/demo_clean.mp4" type="video/mp4">
+            </video>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-subtle" id="features">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-eyebrow">Features</p>
+          <h2>Everything needed for PCB milling</h2>
+          <p>From Gerber import and DRC inspection to simulation and AI-assisted parameter tuning in a single binary.</p>
+        </div>
+
+        <div class="card-grid">
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+            </div>
+            <h3>Gerber &amp; Drill Import</h3>
+            <p>Supports RS-274X Gerber files with aperture macros and polarity switching, plus Excellon drill files with slotted holes and end-mill hole milling.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
+            </div>
+            <h3>Isolation &amp; DRC Check</h3>
+            <p>Merges copper traces and generates multi-pass isolation toolpaths. Measures minimum trace width and clearance and highlights unmachinable regions.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon copper" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h2m12 0h2M12 4v2m0 12v2"/></svg>
+            </div>
+            <h3>Outline Cut &amp; Holding Tabs</h3>
+            <p>Switch cut position between outside, inside, or on-line with margin and holding tab (Gaps) settings, multi-pass Z depth, and spindle speed control.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </div>
+            <h3>2D/3D Preview &amp; Simulator</h3>
+            <p>Inspect post-milling 2D preview, 3D view, and a G-code simulator with actual tool width rendering alongside continuous machining time estimation.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon copper" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg>
+            </div>
+            <h3>Built-in GUI AI Chat</h3>
+            <p>Works with OpenAI-compatible APIs (OpenAI, Ollama, LM Studio), Gemini API, and ACP agents to interactively configure cutting conditions.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 17 6-6-6-6m8 14h8"/></svg>
+            </div>
+            <h3>CLI &amp; MCP Server</h3>
+            <p>Use the bundled <code>altaircam-cli</code> for JSON project inspection, automated G-code generation, and stdio MCP integration with external AI agents.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="demo">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-eyebrow">Interactive Demo</p>
+          <h2>Explore the workflow</h2>
+          <p>Switch tabs to inspect 2D preview and toolpaths, drill settings, and built-in AI chat integration.</p>
+        </div>
+
+        <div class="demo-shell">
+          <div class="demo-tablist" role="tablist" aria-label="Feature demo switcher">
+            <button type="button" class="demo-tab" role="tab" id="tab-2d" aria-controls="panel-2d" aria-selected="true" tabindex="0">
+              <strong>2D Preview &amp; Toolpaths</strong>
+              <span>Verify merged copper traces, isolation passes, and board outline cuts in real time.</span>
+            </button>
+            <button type="button" class="demo-tab" role="tab" id="tab-drill" aria-controls="panel-drill" aria-selected="false" tabindex="-1">
+              <strong>Drill &amp; Mill Holes</strong>
+              <span>Manage tools per hole diameter, slotted holes, and end-mill hole milling operations.</span>
+            </button>
+            <button type="button" class="demo-tab" role="tab" id="tab-ai" aria-controls="panel-ai" aria-selected="false" tabindex="-1">
+              <strong>Built-in AI Chat</strong>
+              <span>Consult on cutting conditions using board dimensions and DRC results directly in the app.</span>
+            </button>
+          </div>
+
+          <div>
+            <div class="demo-panel window-frame" role="tabpanel" id="panel-2d" aria-labelledby="tab-2d">
+              <div class="window-bar">
+                <span>2D Preview</span>
+              </div>
+              <div class="window-video-wrap">
+                <video width="1280" height="720" muted autoplay loop playsinline disablepictureinpicture disableremoteplayback preload="metadata" aria-hidden="true">
+                  <source src="../assets/media/clip_2d.mp4" type="video/mp4">
+                </video>
+              </div>
+            </div>
+
+            <div class="demo-panel window-frame" role="tabpanel" id="panel-drill" aria-labelledby="tab-drill" hidden>
+              <div class="window-bar">
+                <span>Drill &amp; Mill Holes</span>
+              </div>
+              <div class="window-video-wrap">
+                <video width="1280" height="720" muted loop playsinline disablepictureinpicture disableremoteplayback preload="metadata" aria-hidden="true">
+                  <source src="../assets/media/clip_drill.mp4" type="video/mp4">
+                </video>
+              </div>
+            </div>
+
+            <div class="demo-panel window-frame" role="tabpanel" id="panel-ai" aria-labelledby="tab-ai" hidden>
+              <div class="window-bar">
+                <span>AI Chat Integration</span>
+              </div>
+              <div class="window-video-wrap">
+                <video width="1280" height="720" muted loop playsinline disablepictureinpicture disableremoteplayback preload="metadata" aria-hidden="true">
+                  <source src="../assets/media/clip_ai.mp4" type="video/mp4">
+                </video>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-subtle" id="quickstart">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-eyebrow">Quick Start</p>
+          <h2>Four steps to G-code</h2>
+          <p>Go from KiCad manufacturing outputs to CNC-ready NC files in minutes.</p>
+        </div>
+
+        <ol class="steps-grid">
+          <li class="step-card">
+            <h3>Export from KiCad</h3>
+            <p>Export the bottom copper, board outline, and drill files from your KiCad project.</p>
+          </li>
+          <li class="step-card">
+            <h3>Load Files</h3>
+            <p>Select each file from the tabs in the left panel and click "Load All".</p>
+          </li>
+          <li class="step-card">
+            <h3>Adjust Conditions</h3>
+            <p>Configure origin alignment, tool diameter, cutting depth, and spindle speed.</p>
+          </li>
+          <li class="step-card">
+            <h3>Preview &amp; Export</h3>
+            <p>Verify the toolpaths in 2D preview and simulator, then save the NC file.</p>
+          </li>
+        </ol>
+
+        <div class="section-cta">
+          <a class="btn btn-secondary" href="guide.html">Read the Full Guide</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="download">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-eyebrow">Download</p>
+          <h2>Download &amp; Build</h2>
+          <p>Grab the latest Windows binaries directly from GitHub Releases.</p>
+        </div>
+
+        <div class="download-grid">
+          <article class="download-card recommended">
+            <div class="download-meta">
+              <span class="pill">Recommended</span>
+              <span data-release-version>v2.4.3</span>
+            </div>
+            <h3>AltairCAM GUI</h3>
+            <p>Standalone executable with no external dependencies. Place it in any folder, run it directly, and update from within the app when new releases ship.</p>
+            <div>
+              <a class="btn btn-primary" href="https://github.com/Altairu/AltairCAM/releases/latest" data-download-exe>
+                AltairCAM-windows-x86_64.exe
+              </a>
+            </div>
+          </article>
+
+          <article class="download-card">
+            <div class="download-meta">
+              <span>CLI / MCP Server</span>
+              <span data-release-version>v2.4.3</span>
+            </div>
+            <h3>altaircam-cli</h3>
+            <p>Command-line tool for JSON project inspection, G-code generation, and stdio MCP server integration with Claude Desktop and other agents.</p>
+            <div>
+              <a class="btn btn-secondary" href="https://github.com/Altairu/AltairCAM/releases/latest" data-download-cli>
+                altaircam-cli-windows-x86_64.zip
+              </a>
+            </div>
+          </article>
+        </div>
+
+        <div class="code-block">
+          <div class="code-header">
+            <span id="build-cmd-label">Build from source</span>
+            <button type="button" class="copy-btn" data-copy-target="build-cmd">Copy</button>
+          </div>
+          <pre role="region" aria-labelledby="build-cmd-label" tabindex="0"><code id="build-cmd">git clone https://github.com/Altairu/AltairCAM.git
+cd AltairCAM
+cargo build --release</code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>AltairCAM — MIT License</p>
+      <ul class="footer-links">
+        <li><a href="guide.html">Guide</a></li>
+        <li><a href="https://github.com/Altairu/AltairCAM" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+        <li><a href="https://github.com/Altairu/AltairCAM/releases" target="_blank" rel="noopener noreferrer">Releases</a></li>
+        <li><a href="https://github.com/Altairu/AltairCAM/issues" target="_blank" rel="noopener noreferrer">Issues</a></li>
+        <li><a href="https://qiita.com/_Altair_/items/89e248083b810d89da5b" target="_blank" rel="noopener noreferrer">Qiita Article (JA)</a></li>
+        <li><a href="https://github.com/Altairu/AltairCAM/blob/main/ATTRIBUTION.md" target="_blank" rel="noopener noreferrer">Attribution</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>

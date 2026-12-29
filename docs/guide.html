@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem("color-scheme") ?? "light dark";
+    } catch {}
+  </script>
+  <title>使い方ガイド | AltairCAM</title>
+  <meta name="description" content="AltairCAM のダウンロード、KiCad データからの G コード生成手順、パラメータ実例、内蔵 AI チャット、cli と MCP サーバー連携のガイドです。">
+  <link rel="icon" href="assets/media/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="assets/css/style.css">
+  <script src="assets/js/main.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">本文へスキップ</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/media/logo.png" alt="" width="34" height="34">
+        <span>AltairCAM</span>
+      </a>
+
+      <nav class="nav-desktop" aria-label="メインナビゲーション">
+        <ul class="nav-links">
+          <li><a href="index.html#features">主な機能</a></li>
+          <li><a href="index.html#demo">動作デモ</a></li>
+          <li><a href="index.html#download">ダウンロード</a></li>
+          <li><a href="guide.html" aria-current="page">使い方ガイド</a></li>
+        </ul>
+
+        <div class="header-actions">
+          <a class="lang-link" href="en/guide.html" hreflang="en" lang="en">English</a>
+          <button type="button" class="icon-btn theme-toggle" data-theme-toggle>
+            <span class="theme-option theme-to-dark">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+              <span class="sr-only">ダークテーマに切り替える</span>
+            </span>
+            <span class="theme-option theme-to-light">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+              <span class="sr-only">ライトテーマに切り替える</span>
+            </span>
+          </button>
+          <a class="icon-btn" href="https://github.com/Altairu/AltairCAM" target="_blank" rel="noopener noreferrer" aria-label="GitHub リポジトリ">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+          </a>
+          <button type="button" class="icon-btn menu-toggle" data-menu-toggle aria-expanded="false" aria-controls="mobile-menu" aria-label="メニューを開く">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <nav class="mobile-menu" id="mobile-menu" aria-label="モバイルナビゲーション">
+    <ul>
+      <li><a href="index.html#features">主な機能</a></li>
+      <li><a href="index.html#demo">動作デモ</a></li>
+      <li><a href="index.html#download">ダウンロード</a></li>
+      <li><a href="guide.html" aria-current="page">使い方ガイド</a></li>
+    </ul>
+  </nav>
+
+  <main id="main-content">
+    <div class="guide-hero">
+      <div class="container">
+        <h1>AltairCAM 使い方ガイド</h1>
+        <p>導入手順から KiCad データの出力、読み込みと加工条件設定、プレビューと G コード出力、内蔵 AI チャット、CLI / MCP サーバー連携までをまとめています。</p>
+      </div>
+    </div>
+
+    <div class="container guide-layout">
+      <aside aria-label="目次">
+        <nav class="toc-desktop">
+          <p class="toc-title">目次</p>
+          <ul class="toc-list">
+            <li><a href="#install">導入とアップデート</a></li>
+            <li><a href="#kicad-export">KiCad からのデータ出力</a></li>
+            <li><a href="#load-and-setup">読み込みと加工条件設定</a></li>
+            <li><a href="#preview-and-export">プレビューと G コード出力</a></li>
+            <li><a href="#reference">加工機能リファレンス</a></li>
+            <li><a href="#ai-chat">GUI 内蔵 AI チャット</a></li>
+            <li><a href="#cli-mcp">CLI / MCP サーバー</a></li>
+            <li><a href="#faq">よくある質問</a></li>
+          </ul>
+        </nav>
+
+        <details class="toc-mobile">
+          <summary>目次を開く</summary>
+          <ul class="toc-list">
+            <li><a href="#install">導入とアップデート</a></li>
+            <li><a href="#kicad-export">KiCad からのデータ出力</a></li>
+            <li><a href="#load-and-setup">読み込みと加工条件設定</a></li>
+            <li><a href="#preview-and-export">プレビューと G コード出力</a></li>
+            <li><a href="#reference">加工機能リファレンス</a></li>
+            <li><a href="#ai-chat">GUI 内蔵 AI チャット</a></li>
+            <li><a href="#cli-mcp">CLI / MCP サーバー</a></li>
+            <li><a href="#faq">よくある質問</a></li>
+          </ul>
+        </details>
+      </aside>
+
+      <article class="guide-content">
+        <section id="install">
+          <h2>導入とアップデート</h2>
+          <p>下のボタンから最新版の <code>AltairCAM-windows-x86_64.exe</code> を直接ダウンロードできます。インストール作業は不要で、任意のフォルダに置いてそのまま起動できます。</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/Altairu/AltairCAM/releases/latest" data-download-exe>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>
+              <span>Windows 版をダウンロード (<span data-release-version>v2.4.3</span>)</span>
+            </a>
+            <a class="btn btn-secondary" href="index.html#download">CLI 版 / ダウンロード一覧</a>
+          </div>
+          <p>新しいバージョンが公開されている場合は起動時に通知が表示されるため、アプリ内からそのまま更新できます。過去のバージョンが必要な場合は GitHub の <a href="https://github.com/Altairu/AltairCAM/releases" target="_blank" rel="noopener noreferrer">Releases ページ</a>から取得してください。</p>
+
+          <h3>ソースコードからのビルド</h3>
+          <p>手元でビルドする場合は Rust 環境を用意し、以下のコマンドを実行します。完了すると <code>target/release/AltairCAM.exe</code> と <code>target/release/altaircam-cli.exe</code> が生成されます。</p>
+          <div class="code-block">
+            <div class="code-header">
+              <span id="guide-build-label">ビルドコマンド</span>
+              <button type="button" class="copy-btn" data-copy-target="guide-build-cmd">コピー</button>
+            </div>
+            <pre role="region" aria-labelledby="guide-build-label" tabindex="0"><code id="guide-build-cmd">git clone https://github.com/Altairu/AltairCAM.git
+cd AltairCAM
+cargo build --release</code></pre>
+          </div>
+        </section>
+
+        <section id="kicad-export">
+          <h2>KiCad からのデータ出力</h2>
+          <p>最初に、KiCad で設計したプリント基板から CNC 加工に必要な以下の 3 種類のファイルを出力します。</p>
+          <div class="table-wrap">
+            <table class="guide-table">
+              <thead>
+                <tr>
+                  <th>データ</th>
+                  <th>用途</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>B_Cu.gbr</code></td>
+                  <td>裏面銅箔パターン</td>
+                </tr>
+                <tr>
+                  <td><code>Edge_Cuts.gbr</code></td>
+                  <td>基板外形</td>
+                </tr>
+                <tr>
+                  <td><code>drill.drl</code></td>
+                  <td>ドリルデータ</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>ドリル原点の設定</h3>
+          <p>出力する前に、基板の左下などにドリル原点を配置しておくと、CNC 側でワーク原点を合わせやすくなります。</p>
+          <div class="guide-media-grid">
+            <figure class="guide-figure">
+              <img src="assets/media/guide/kicad-origin-1.png" alt="KiCad でドリル原点を選択するアイコン" width="327" height="234" loading="lazy">
+              <figcaption>ドリル原点ツールを選択する</figcaption>
+            </figure>
+            <figure class="guide-figure">
+              <img src="assets/media/guide/kicad-origin-2.png" alt="KiCad の基板左下にドリル原点を置いた状態" width="328" height="635" loading="lazy">
+              <figcaption>基板の左下へ原点を設定する</figcaption>
+            </figure>
+          </div>
+
+          <h3>ガーバーファイルの出力</h3>
+          <p>PCB エディターのプロット機能から RS-274X 形式でガーバーファイルを出力します。裏面銅箔を加工する場合は <code>B.Cu</code> と <code>Edge.Cuts</code> を選択し、表面銅箔を加工する場合は <code>F.Cu</code> を選択します。</p>
+          <div class="guide-media-grid">
+            <figure class="guide-figure">
+              <img src="assets/media/guide/kicad-gerber-1.png" alt="KiCad のプロット画面を開くメニュー" width="479" height="363" loading="lazy">
+              <figcaption>製造用出力からプロットを開く</figcaption>
+            </figure>
+            <figure class="guide-figure">
+              <img src="assets/media/guide/kicad-gerber-2.png" alt="KiCad のガーバープロット設定画面" width="682" height="517" loading="lazy">
+              <figcaption>対象レイヤーを選んでガーバーを出力する</figcaption>
+            </figure>
+          </div>
+
+          <h3>ドリルファイルの出力</h3>
+          <p>同じく PCB エディターから Excellon 形式でドリルファイルを出力します。穴の位置や直径の情報が記録され、CNC での穴あけ加工に使用します。</p>
+          <div class="guide-media-grid">
+            <figure class="guide-figure">
+              <img src="assets/media/guide/kicad-drill-1.png" alt="KiCad でドリルファイル生成を開くボタン" width="622" height="187" loading="lazy">
+              <figcaption>ドリルファイルを生成をクリックする</figcaption>
+            </figure>
+            <figure class="guide-figure">
+              <img src="assets/media/guide/kicad-drill-2.png" alt="KiCad の Excellon ドリル出力設定画面" width="671" height="523" loading="lazy">
+              <figcaption>Excellon 形式でドリルファイルを出力する</figcaption>
+            </figure>
+          </div>
+
+          <h3>出力ファイルの確認</h3>
+          <p>出力後、必要なファイルがフォルダに揃っていることを確認します。ファイル名は KiCad の設定によって異なる場合があります。</p>
+          <div class="code-block">
+            <div class="code-header">
+              <span id="gerber-tree-label">出力ファイル構成の例</span>
+            </div>
+            <pre role="region" aria-labelledby="gerber-tree-label" tabindex="0"><code>Gerber/
+  Board-B_Cu.gbr
+  Board-Edge_Cuts.gbr
+  Board-PTH.drl</code></pre>
+          </div>
+          <figure class="guide-figure">
+            <img src="assets/media/guide/kicad-files.png" alt="エクスプローラーで出力されたガーバーとドリルファイルを確認している画面" width="579" height="336" loading="lazy">
+            <figcaption>出力されたガーバーファイルとドリルファイルの例</figcaption>
+          </figure>
+        </section>
+
+        <section id="load-and-setup">
+          <h2>読み込みと加工条件設定</h2>
+          <p>AltairCAM の左側パネルにある各タブから、裏面銅箔 / 基板外形 / ドリルの 3 ファイルを指定します。裏面加工で反転する場合は、すべてのファイルを同じ方向へ反転させてください。下の例ではすべて X 軸反転に設定しています。</p>
+          <figure class="guide-figure">
+            <img src="assets/media/guide/load-mirror.png" alt="3 つのタブで同じ X 軸反転を設定している画面" width="1395" height="222" loading="lazy">
+            <figcaption>銅箔 / 外形 / ドリルをすべて同じ反転方向へ揃える</figcaption>
+          </figure>
+          <figure class="guide-figure">
+            <img src="assets/media/guide/load-all.png" alt="AltairCAM のすべて読み込みボタン" width="428" height="114" loading="lazy">
+            <figcaption>ファイルを指定して "すべて読み込み" を実行する</figcaption>
+          </figure>
+          <figure class="guide-figure">
+            <img src="assets/media/guide/load-preview.png" alt="読み込み完了後の 2D プレビュー画面" width="1913" height="1134" loading="lazy">
+            <figcaption>読み込み後にパターン / 穴 / 外形の位置を確認する</figcaption>
+          </figure>
+          <div class="callout copper">
+            データの位置や反転の向きが正しいことを、この段階で必ず確認してください。
+          </div>
+
+          <h3>アイソレーション加工と穴加工</h3>
+          <p>アイソレーション加工では、銅箔パターンの周囲を削って配線同士を絶縁します。V カッターを使う場合は Z 軸の切り込み深さによって溝幅が変わります。深すぎると配線幅が細くなり断線する恐れがあるため、基板表面の高さを確認してから設定します。</p>
+          <p>AltairCAM ではエンドミルによる大きい穴のくり抜き加工にも対応しています。</p>
+          <figure class="guide-figure">
+            <img src="assets/media/guide/drill-mill-holes.png" alt="AltairCAM のエンドミル穴くり抜き設定画面" width="640" height="92" loading="lazy">
+            <figcaption>大きい穴はエンドミルでの穴くり抜き設定を利用できる</figcaption>
+          </figure>
+
+          <h3>基板外形加工と保持タブ</h3>
+          <p>基板外形を切り出すときは、加工中に基板が動いて飛ばないよう保持タブを設定します。</p>
+          <figure class="guide-figure">
+            <img src="assets/media/guide/outline-tabs.png" alt="AltairCAM の外形カット保持タブ設定画面" width="450" height="132" loading="lazy">
+            <figcaption>外形加工での保持タブ設定</figcaption>
+          </figure>
+
+          <h3>パラメータ設定の実例</h3>
+          <p>土佐昌典VC のみで電源分配基板を加工した際の実例です。使用する工具や生基板に合わせて調整してください。</p>
+          <div class="table-wrap">
+            <table class="guide-table">
+              <thead>
+                <tr>
+                  <th>工程</th>
+                  <th>主な設定値</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>アイソレーション</td>
+                  <td>切り込み深さ Z = -0.100 mm / 送り速度 100 mm/min / スピンドル 12000 rpm</td>
+                </tr>
+                <tr>
+                  <td>基板外形</td>
+                  <td>ツール径 1.00 mm / 切削深さ -1.60 mm / 1 回切り込み 0.30 mm / 送り速度 80 mm/min / スピンドル 10000 rpm / 保持タブ 上下 2 箇所 / タブ幅 2.0 mm</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="guide-media-grid cols-3">
+            <figure class="guide-figure">
+              <img src="assets/media/guide/param-copper.png" alt="銅箔パターン加工のパラメータ設定例" width="346" height="612" loading="lazy">
+              <figcaption>銅箔パターンの設定例</figcaption>
+            </figure>
+            <figure class="guide-figure">
+              <img src="assets/media/guide/param-drill.png" alt="ドリル加工のパラメータ設定例" width="360" height="441" loading="lazy">
+              <figcaption>ドリル加工の設定例</figcaption>
+            </figure>
+            <figure class="guide-figure">
+              <img src="assets/media/guide/param-outline.png" alt="外形加工のパラメータ設定例" width="357" height="532" loading="lazy">
+              <figcaption>外形加工の設定例</figcaption>
+            </figure>
+          </div>
+        </section>
+
+        <section id="preview-and-export">
+          <h2>プレビューと G コード出力</h2>
+          <p>G コードを出力する前に、2D プレビュー / 3D 表示 / G コードシミュレーターで加工内容を確認します。</p>
+
+          <h3>2D プレビュー</h3>
+          <ul class="checklist">
+            <li>配線パターンが正しく形成されているか</li>
+            <li>不要な銅箔が残っていないか</li>
+            <li>穴の位置が正しいか</li>
+            <li>外形の加工位置が正しいか</li>
+          </ul>
+          <figure class="guide-figure">
+            <img src="assets/media/guide/preview-2d.png" alt="AltairCAM の 2D プレビュー画面" width="1135" height="861" loading="lazy">
+            <figcaption>2D プレビューでのパターンとパス確認</figcaption>
+          </figure>
+
+          <h3>3D 表示</h3>
+          <p>工具幅や切削位置を考慮した切削後イメージを立体的に確認できます。</p>
+          <figure class="guide-figure">
+            <img src="assets/media/guide/preview-3d.png" alt="AltairCAM の 3D 表示画面" width="1226" height="843" loading="lazy">
+            <figcaption>3D 表示での仕上がりイメージ確認</figcaption>
+          </figure>
+
+          <h3>G コードシミュレーター</h3>
+          <ul class="checklist">
+            <li>工具の移動経路に問題がないか</li>
+            <li>切削範囲が基板内に収まっているか</li>
+            <li>Z 軸の下降量が想定通りか</li>
+            <li>不要な切削や異常な移動がないか</li>
+            <li>推定加工時間が妥当か</li>
+          </ul>
+          <div class="guide-media-grid">
+            <figure class="guide-figure">
+              <img src="assets/media/guide/sim-1.png" alt="G コードシミュレーターの操作パネル" width="396" height="715" loading="lazy">
+              <figcaption>シミュレーターの操作パネル</figcaption>
+            </figure>
+            <figure class="guide-figure">
+              <img src="assets/media/guide/sim-2.png" alt="実寸ツール幅で描画された G コードシミュレーション画面" width="1441" height="1074" loading="lazy">
+              <figcaption>実寸ツール幅でのシミュレーション結果</figcaption>
+            </figure>
+          </div>
+
+          <h3>NC ファイルの出力</h3>
+          <p>確認が完了したら G コード出力から NC ファイルを保存します。工程ごとにファイルを分けておくと管理しやすくなります。</p>
+          <div class="code-block">
+            <div class="code-header">
+              <span id="nc-tree-label">NC ファイル構成の例</span>
+            </div>
+            <pre role="region" aria-labelledby="nc-tree-label" tabindex="0"><code>NC/
+  isolation.nc
+  drilling.nc
+  outline.nc</code></pre>
+          </div>
+          <figure class="guide-figure">
+            <img src="assets/media/guide/export-nc.png" alt="AltairCAM の G コード出力画面" width="382" height="715" loading="lazy">
+            <figcaption>G コード出力パネルから NC ファイルを保存する</figcaption>
+          </figure>
+
+          <h3>実機加工へ進む際のポイント</h3>
+          <ul>
+            <li>強力な両面テープは重ならないように平行に貼り、捨て板へ浮きなく水平に固定します。</li>
+            <li>生基板の左下にワーク原点を合わせ、刃先を銅箔表面へ軽く接触させた位置で X / Y / Z をゼロにリセットします。</li>
+            <li>ワーク原点を維持したまま、アイソレーション加工 / 穴あけ加工 / 外形加工の順で進めると位置ずれを防げます。</li>
+            <li>切削粉を吸い込まないようマスク着用や集塵を行い、スピンドル回転中は加工エリアへ手を近づけないでください。</li>
+          </ul>
+          <div class="callout">
+            さらに詳しい解説は <a href="https://qiita.com/_Altair_/items/89e248083b810d89da5b" target="_blank" rel="noopener noreferrer">KiCadで設計した回路をCNCで加工する - G-code生成編</a> も参考にしてください。
+          </div>
+        </section>
+
+        <section id="reference">
+          <h2>加工機能リファレンス</h2>
+          <div class="table-wrap">
+            <table class="guide-table">
+              <thead>
+                <tr>
+                  <th>機能</th>
+                  <th>内容</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>ガーバー読み込み</td>
+                  <td>RS-274X 形式に対応し、アパーチャマクロや極性切り替えを扱えます。</td>
+                </tr>
+                <tr>
+                  <td>アイソレーション</td>
+                  <td>銅箔パターンを結合し、複数周回を指定したアイソレーションパスを生成します。</td>
+                </tr>
+                <tr>
+                  <td>DRC チェック</td>
+                  <td>最小パターン幅とクリアランスを計測し、指定ツール径で加工不能な箇所をハイライトします。</td>
+                </tr>
+                <tr>
+                  <td>外形カット</td>
+                  <td>外側 / 内側 / 線上のカット位置切り替え、マージン、保持タブ、Z 軸多段切り込みを設定できます。</td>
+                </tr>
+                <tr>
+                  <td>ドリル加工</td>
+                  <td>Excellon ドリル読み込み、長穴スロット、エンドミルによる穴くり抜きに対応します。</td>
+                </tr>
+                <tr>
+                  <td>プレビュー / 管理</td>
+                  <td>切削後イメージ付き 2D プレビュー、3D 表示、推定加工時間見積もり、工具と切削条件プリセット、設定自動保存、プロジェクト単位の書き出しに対応します。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="ai-chat">
+          <h2>GUI 内蔵 AI チャット</h2>
+          <p>画面右上の AI チャットボタンからパネルを開くと、現在の基板サイズや DRC 結果を参照しながら切削条件を相談できます。</p>
+          <ul>
+            <li>OpenAI 互換 API として OpenAI / Ollama / LM Studio などを利用できます。</li>
+            <li>Gemini API を直接指定して利用できます。</li>
+            <li>ACP を通じて Gemini CLI などの外部 CLI エージェントと連携できます。</li>
+          </ul>
+          <p>API モードでは AI からのツール呼び出しにより、設定変更やプリセット適用がリアルタイムにプレビューへ反映されます。</p>
+        </section>
+
+        <section id="cli-mcp">
+          <h2>CLI / MCP サーバー</h2>
+          <p>Releases に同梱されている <code>altaircam-cli</code> を使うと、コマンドライン操作および外部 AI エージェントとの MCP 連携が可能です。</p>
+
+          <h3>プロジェクト情報と DRC の取得</h3>
+          <div class="code-block">
+            <div class="code-header">
+              <span id="cli-info-label">altaircam-cli info</span>
+              <button type="button" class="copy-btn" data-copy-target="cli-info-cmd">コピー</button>
+            </div>
+            <pre role="region" aria-labelledby="cli-info-label" tabindex="0"><code id="cli-info-cmd">altaircam-cli info --b-cu board-B_Cu.gbr --edge board-Edge_Cuts.gbr --drill board.drl</code></pre>
+          </div>
+
+          <h3>G コードの生成</h3>
+          <p><code>--layer</code> には <code>b_cu</code> / <code>edge_cuts</code> / <code>drill</code> のいずれかを指定します。</p>
+          <div class="code-block">
+            <div class="code-header">
+              <span id="cli-gen-label">altaircam-cli generate</span>
+              <button type="button" class="copy-btn" data-copy-target="cli-gen-cmd">コピー</button>
+            </div>
+            <pre role="region" aria-labelledby="cli-gen-label" tabindex="0"><code id="cli-gen-cmd">altaircam-cli generate --layer b_cu --output b_cu.nc --b-cu board-B_Cu.gbr</code></pre>
+          </div>
+
+          <h3>MCP クライアントへの登録例</h3>
+          <p>Claude Desktop などの MCP クライアントに登録する場合は、以下のように設定します。</p>
+          <div class="code-block">
+            <div class="code-header">
+              <span id="mcp-json-label">MCP 設定例</span>
+              <button type="button" class="copy-btn" data-copy-target="mcp-json-code">コピー</button>
+            </div>
+            <pre role="region" aria-labelledby="mcp-json-label" tabindex="0"><code id="mcp-json-code">{
+  "mcpServers": {
+    "altaircam": {
+      "command": "C:\\path\\to\\altaircam-cli.exe",
+      "args": ["mcp"]
+    }
+  }
+}</code></pre>
+          </div>
+        </section>
+
+        <section id="faq">
+          <section class="accordion" aria-labelledby="faq-heading">
+            <h2 id="faq-heading">よくある質問</h2>
+            <details>
+              <summary>インストール作業は必要ですか？</summary>
+              <div class="accordion-body">
+                <p>不要です。<code>AltairCAM-windows-x86_64.exe</code> は依存ファイルなしの単体実行ファイルとして動作するため、任意のフォルダに置いてそのまま起動できます。</p>
+              </div>
+            </details>
+            <details>
+              <summary>アップデートはどのように行いますか？</summary>
+              <div class="accordion-body">
+                <p>起動時に GitHub Releases を確認し、新しいバージョンがあれば通知が表示されます。そのままアプリ内から更新できます。</p>
+              </div>
+            </details>
+            <details>
+              <summary>ローカルの LLM で AI チャットを使えますか？</summary>
+              <div class="accordion-body">
+                <p>はい。Ollama や LM Studio などの OpenAI 互換 API に対応しているため、ローカル環境でも利用できます。</p>
+              </div>
+            </details>
+            <details>
+              <summary>バグ報告や機能要望はどこへ送ればよいですか？</summary>
+              <div class="accordion-body">
+                <p>GitHub の <a href="https://github.com/Altairu/AltairCAM/issues" target="_blank" rel="noopener noreferrer">Issues</a> から報告できます。コントリビューションの手順はリポジトリの CONTRIBUTING.md を参照してください。</p>
+              </div>
+            </details>
+          </section>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>AltairCAM — MIT License</p>
+      <ul class="footer-links">
+        <li><a href="index.html">トップページ</a></li>
+        <li><a href="https://github.com/Altairu/AltairCAM" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+        <li><a href="https://github.com/Altairu/AltairCAM/releases" target="_blank" rel="noopener noreferrer">Releases</a></li>
+        <li><a href="https://github.com/Altairu/AltairCAM/issues" target="_blank" rel="noopener noreferrer">Issues</a></li>
+        <li><a href="https://qiita.com/_Altair_/items/89e248083b810d89da5b" target="_blank" rel="noopener noreferrer">Qiita 記事</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>

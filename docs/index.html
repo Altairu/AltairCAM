@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem("color-scheme") ?? "light dark";
+    } catch {}
+  </script>
+  <title>AltairCAM | PCB CNC CAM ソフトウェア</title>
+  <meta name="description" content="KiCad などで設計したプリント基板を CNC フライス盤で加工するための Rust 製 CAM ソフトウェア。ガーバーとドリルを読み込み、切削用 G コードを出力します。">
+  <meta property="og:title" content="AltairCAM | PCB CNC CAM ソフトウェア">
+  <meta property="og:description" content="依存ファイルなしの単体 exe で動作する基板切削用 CAM ソフト。2D / 3D プレビュー、DRC チェック、内蔵 AI チャット、CLI / MCP サーバーに対応。">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="assets/media/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="assets/css/style.css">
+  <script src="assets/js/main.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">本文へスキップ</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/media/logo.png" alt="" width="34" height="34">
+        <span>AltairCAM</span>
+      </a>
+
+      <nav class="nav-desktop" aria-label="メインナビゲーション">
+        <ul class="nav-links">
+          <li><a href="#features">主な機能</a></li>
+          <li><a href="#demo">動作デモ</a></li>
+          <li><a href="#quickstart">クイックスタート</a></li>
+          <li><a href="#download">ダウンロード</a></li>
+          <li><a href="guide.html">使い方ガイド</a></li>
+        </ul>
+
+        <div class="header-actions">
+          <a class="lang-link" href="en/index.html" hreflang="en" lang="en">English</a>
+          <button type="button" class="icon-btn theme-toggle" data-theme-toggle>
+            <span class="theme-option theme-to-dark">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+              <span class="sr-only">ダークテーマに切り替える</span>
+            </span>
+            <span class="theme-option theme-to-light">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+              <span class="sr-only">ライトテーマに切り替える</span>
+            </span>
+          </button>
+          <a class="icon-btn" href="https://github.com/Altairu/AltairCAM" target="_blank" rel="noopener noreferrer" aria-label="GitHub リポジトリ">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+          </a>
+          <button type="button" class="icon-btn menu-toggle" data-menu-toggle aria-expanded="false" aria-controls="mobile-menu" aria-label="メニューを開く">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <nav class="mobile-menu" id="mobile-menu" aria-label="モバイルナビゲーション">
+    <ul>
+      <li><a href="#features">主な機能</a></li>
+      <li><a href="#demo">動作デモ</a></li>
+      <li><a href="#quickstart">クイックスタート</a></li>
+      <li><a href="#download">ダウンロード</a></li>
+      <li><a href="guide.html">使い方ガイド</a></li>
+    </ul>
+  </nav>
+
+  <main id="main-content">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <p class="version-badge">
+            <span>最新リリース</span>
+            <span data-release-version>v2.4.3</span>
+          </p>
+          <h1>基板切削のための高速で手軽な CAM ソフト</h1>
+          <p class="hero-lead">
+            KiCad などで設計したプリント基板を CNC フライス盤で加工するための Rust 製ソフトウェアです。ガーバーファイルと Excellon ドリルファイルを読み込み、切削用の G コードを出力します。
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/Altairu/AltairCAM/releases/latest" data-download-exe>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>
+              Windows 版をダウンロード
+            </a>
+            <a class="btn btn-secondary" href="guide.html">使い方ガイドを見る</a>
+          </div>
+          <ul class="feature-pills">
+            <li>Rust 単体 EXE</li>
+            <li>インストール不要</li>
+            <li>自動アップデート対応</li>
+            <li>MIT License</li>
+          </ul>
+        </div>
+
+        <div class="window-frame">
+          <div class="window-bar">
+            <span>AltairCAM Preview</span>
+          </div>
+          <div class="window-video-wrap">
+            <video
+              data-hero-video
+              width="1280"
+              height="720"
+              muted
+              autoplay
+              loop
+              playsinline
+              disablepictureinpicture
+              disableremoteplayback
+              preload="metadata"
+              aria-hidden="true"
+            >
+              <source src="assets/media/demo_clean.mp4" type="video/mp4">
+            </video>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-subtle" id="features">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-eyebrow">Features</p>
+          <h2>基板加工に必要な機能をひとつに</h2>
+          <p>ファイルの読み込みからパス生成、DRC チェック、シミュレーション、AI 連携までを単一のアプリで完結できます。</p>
+        </div>
+
+        <div class="card-grid">
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+            </div>
+            <h3>ガーバー / ドリル読み込み</h3>
+            <p>RS-274X ガーバーのアパーチャマクロや極性切り替えに対応します。Excellon ドリルは長穴スロットとエンドミルによる穴くり抜きも扱えます。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
+            </div>
+            <h3>アイソレーションと DRC チェック</h3>
+            <p>銅箔パターンの結合と複数周回のアイソレーションパス生成を行います。最小パターン幅やクリアランスを計測し、加工不能な箇所をハイライトします。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon copper" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h2m12 0h2M12 4v2m0 12v2"/></svg>
+            </div>
+            <h3>外形カットと保持タブ</h3>
+            <p>外側 / 内側 / 線上のカット位置切り替え、マージン、保持タブの設定が可能です。Z 軸の多段切り込みとスピンドル回転数の指定にも対応します。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </div>
+            <h3>2D / 3D プレビューとシミュレーター</h3>
+            <p>切削後イメージを表示できる 2D プレビュー、3D 表示、実寸ツール幅に対応した G コードシミュレーターを備え、推定加工時間も確認できます。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon copper" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg>
+            </div>
+            <h3>GUI 内蔵 AI チャット</h3>
+            <p>OpenAI 互換 API や Ollama、LM Studio、Gemini API、ACP に対応します。基板サイズや DRC 結果を参照しながら切削条件を対話で調整できます。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 17 6-6-6-6m8 14h8"/></svg>
+            </div>
+            <h3>CLI と MCP サーバー</h3>
+            <p>同梱の <code>altaircam-cli</code> からプロジェクト情報の JSON 取得や G コード生成を実行でき、stdio MCP サーバーとして外部 AI エージェントと連携できます。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="demo">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-eyebrow">Interactive Demo</p>
+          <h2>画面とワークフローを確認</h2>
+          <p>タブを切り替えて、プレビューやドリル設定、AI チャット連携の動作を確認できます。</p>
+        </div>
+
+        <div class="demo-shell">
+          <div class="demo-tablist" role="tablist" aria-label="機能デモの切り替え">
+            <button type="button" class="demo-tab" role="tab" id="tab-2d" aria-controls="panel-2d" aria-selected="true" tabindex="0">
+              <strong>2D プレビューとパス生成</strong>
+              <span>銅箔パターンの結合、アイソレーションパス、外形カットをリアルタイムに確認できます。</span>
+            </button>
+            <button type="button" class="demo-tab" role="tab" id="tab-drill" aria-controls="panel-drill" aria-selected="false" tabindex="-1">
+              <strong>ドリルと Mill Holes</strong>
+              <span>穴径ごとのツール管理や長穴スロット、エンドミルによる穴くり抜きに対応します。</span>
+            </button>
+            <button type="button" class="demo-tab" role="tab" id="tab-ai" aria-controls="panel-ai" aria-selected="false" tabindex="-1">
+              <strong>内蔵 AI チャット連携</strong>
+              <span>基板情報や DRC 結果をもとに切削条件を提案し、プレビューへ直接反映します。</span>
+            </button>
+          </div>
+
+          <div>
+            <div class="demo-panel window-frame" role="tabpanel" id="panel-2d" aria-labelledby="tab-2d">
+              <div class="window-bar">
+                <span>2D Preview</span>
+              </div>
+              <div class="window-video-wrap">
+                <video width="1280" height="720" muted autoplay loop playsinline disablepictureinpicture disableremoteplayback preload="metadata" aria-hidden="true">
+                  <source src="assets/media/clip_2d.mp4" type="video/mp4">
+                </video>
+              </div>
+            </div>
+
+            <div class="demo-panel window-frame" role="tabpanel" id="panel-drill" aria-labelledby="tab-drill" hidden>
+              <div class="window-bar">
+                <span>Drill &amp; Mill Holes</span>
+              </div>
+              <div class="window-video-wrap">
+                <video width="1280" height="720" muted loop playsinline disablepictureinpicture disableremoteplayback preload="metadata" aria-hidden="true">
+                  <source src="assets/media/clip_drill.mp4" type="video/mp4">
+                </video>
+              </div>
+            </div>
+
+            <div class="demo-panel window-frame" role="tabpanel" id="panel-ai" aria-labelledby="tab-ai" hidden>
+              <div class="window-bar">
+                <span>AI Chat Integration</span>
+              </div>
+              <div class="window-video-wrap">
+                <video width="1280" height="720" muted loop playsinline disablepictureinpicture disableremoteplayback preload="metadata" aria-hidden="true">
+                  <source src="assets/media/clip_ai.mp4" type="video/mp4">
+                </video>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-subtle" id="quickstart">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-eyebrow">Quick Start</p>
+          <h2>基本の流れ</h2>
+          <p>KiCad から出力したデータを使って、4 つの手順で NC ファイルを生成できます。</p>
+        </div>
+
+        <ol class="steps-grid">
+          <li class="step-card">
+            <h3>ファイルを出力</h3>
+            <p>KiCad から裏面銅箔、外形、ドリルの各ファイルを書き出します。</p>
+          </li>
+          <li class="step-card">
+            <h3>AltairCAM で読み込み</h3>
+            <p>左側パネルの各タブからファイルを指定し、すべて読み込みを実行します。</p>
+          </li>
+          <li class="step-card">
+            <h3>原点と条件を設定</h3>
+            <p>ワーク原点合わせ、ツール径、切り込み深さ、スピンドル回転数を調整します。</p>
+          </li>
+          <li class="step-card">
+            <h3>確認して G コード出力</h3>
+            <p>2D プレビューとシミュレーターでパスを確認し、NC ファイルを保存します。</p>
+          </li>
+        </ol>
+
+        <div class="section-cta">
+          <a class="btn btn-secondary" href="guide.html">詳しい使い方ガイドを読む</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="download">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-eyebrow">Download</p>
+          <h2>ダウンロードとビルド</h2>
+          <p>Windows 向けの実行ファイルは GitHub Releases から直接ダウンロードできます。</p>
+        </div>
+
+        <div class="download-grid">
+          <article class="download-card recommended">
+            <div class="download-meta">
+              <span class="pill">おすすめ</span>
+              <span data-release-version>v2.4.3</span>
+            </div>
+            <h3>AltairCAM GUI</h3>
+            <p>依存ファイルなしの単体 exe です。任意のフォルダに置いてそのまま起動でき、起動時の自動アップデート通知にも対応しています。</p>
+            <div>
+              <a class="btn btn-primary" href="https://github.com/Altairu/AltairCAM/releases/latest" data-download-exe>
+                AltairCAM-windows-x86_64.exe
+              </a>
+            </div>
+          </article>
+
+          <article class="download-card">
+            <div class="download-meta">
+              <span>CLI / MCP サーバー</span>
+              <span data-release-version>v2.4.3</span>
+            </div>
+            <h3>altaircam-cli</h3>
+            <p>コマンドラインからの状態取得や G コード生成、Claude Desktop などの外部 AI エージェント向け stdio MCP サーバーを同梱しています。</p>
+            <div>
+              <a class="btn btn-secondary" href="https://github.com/Altairu/AltairCAM/releases/latest" data-download-cli>
+                altaircam-cli-windows-x86_64.zip
+              </a>
+            </div>
+          </article>
+        </div>
+
+        <div class="code-block">
+          <div class="code-header">
+            <span id="build-cmd-label">ソースからビルドする場合</span>
+            <button type="button" class="copy-btn" data-copy-target="build-cmd">コピー</button>
+          </div>
+          <pre role="region" aria-labelledby="build-cmd-label" tabindex="0"><code id="build-cmd">git clone https://github.com/Altairu/AltairCAM.git
+cd AltairCAM
+cargo build --release</code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>AltairCAM — MIT License</p>
+      <ul class="footer-links">
+        <li><a href="guide.html">使い方ガイド</a></li>
+        <li><a href="https://github.com/Altairu/AltairCAM" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+        <li><a href="https://github.com/Altairu/AltairCAM/releases" target="_blank" rel="noopener noreferrer">Releases</a></li>
+        <li><a href="https://github.com/Altairu/AltairCAM/issues" target="_blank" rel="noopener noreferrer">Issues</a></li>
+        <li><a href="https://qiita.com/_Altair_/items/89e248083b810d89da5b" target="_blank" rel="noopener noreferrer">Qiita 記事</a></li>
+        <li><a href="https://github.com/Altairu/AltairCAM/blob/main/ATTRIBUTION.md" target="_blank" rel="noopener noreferrer">Attribution</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>

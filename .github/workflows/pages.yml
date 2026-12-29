@@ -1,0 +1,114 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'docs/**'
+      - '.github/workflows/pages.yml'
+  release:
+    types: [published]
+  workflow_run:
+    workflows: ["Build and Release"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Bake latest release metadata
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          if ! gh api "repos/$REPO/releases/latest" > /tmp/release.json; then
+            echo "::warning::Failed to fetch latest release metadata; keeping fallback values."
+            exit 0
+          fi
+
+          python3 - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+
+          data = json.loads(Path("/tmp/release.json").read_text(encoding="utf-8"))
+          tag = data.get("tag_name", "")
+          html_url = data.get("html_url", "")
+          published_at = data.get("published_at", "")
+          assets = data.get("assets", [])
+
+          exe_url = ""
+          cli_url = ""
+          for asset in assets:
+              name = asset.get("name", "")
+              url = asset.get("browser_download_url", "")
+              if name == "AltairCAM-windows-x86_64.exe":
+                  exe_url = url
+              elif name == "altaircam-cli-windows-x86_64.zip":
+                  cli_url = url
+
+          meta = {
+              "tag": tag,
+              "html_url": html_url,
+              "published_at": published_at,
+              "exe_url": exe_url,
+              "cli_url": cli_url,
+          }
+          Path("docs/release.json").write_text(
+              json.dumps(meta, indent=2, ensure_ascii=False) + "\n",
+              encoding="utf-8",
+          )
+
+          def replace_link_href(text: str, attr: str, new_url: str) -> str:
+              if not new_url:
+                  return text
+              pattern = re.compile(rf'(<a\b[^>]*\bhref=")[^"]*("[^>]*\b{re.escape(attr)}\b[^>]*>)')
+              return pattern.sub(lambda m: f"{m.group(1)}{new_url}{m.group(2)}", text)
+
+          for path_str in ("docs/index.html", "docs/en/index.html", "docs/guide.html", "docs/en/guide.html"):
+              p = Path(path_str)
+              text = p.read_text(encoding="utf-8")
+              if tag:
+                  text = re.sub(
+                      r'(<span\b[^>]*\bdata-release-version\b[^>]*>)[^<]*(</span>)',
+                      lambda m: f"{m.group(1)}{tag}{m.group(2)}",
+                      text,
+                  )
+              text = replace_link_href(text, "data-download-exe", exe_url)
+              text = replace_link_href(text, "data-download-cli", cli_url)
+              p.write_text(text, encoding="utf-8")
+
+          print(f"Baked tag={tag} exe_url={exe_url} cli_url={cli_url}")
+          PY
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

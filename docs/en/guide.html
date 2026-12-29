@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem("color-scheme") ?? "light dark";
+    } catch {}
+  </script>
+  <title>User Guide | AltairCAM</title>
+  <meta name="description" content="Complete guide to installing AltairCAM, exporting from KiCad, configuring cutting conditions, previewing and exporting G-code, AI chat, and CLI/MCP server.">
+  <link rel="icon" href="../assets/media/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <script src="../assets/js/main.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html">
+        <img src="../assets/media/logo.png" alt="" width="34" height="34">
+        <span>AltairCAM</span>
+      </a>
+
+      <nav class="nav-desktop" aria-label="Main navigation">
+        <ul class="nav-links">
+          <li><a href="index.html#features">Features</a></li>
+          <li><a href="index.html#demo">Demo</a></li>
+          <li><a href="index.html#download">Download</a></li>
+          <li><a href="guide.html" aria-current="page">Guide</a></li>
+        </ul>
+
+        <div class="header-actions">
+          <a class="lang-link" href="../guide.html" hreflang="ja" lang="ja">日本語</a>
+          <button type="button" class="icon-btn theme-toggle" data-theme-toggle>
+            <span class="theme-option theme-to-dark">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+              <span class="sr-only">Switch to dark theme</span>
+            </span>
+            <span class="theme-option theme-to-light">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+              <span class="sr-only">Switch to light theme</span>
+            </span>
+          </button>
+          <a class="icon-btn" href="https://github.com/Altairu/AltairCAM" target="_blank" rel="noopener noreferrer" aria-label="GitHub repository">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+          </a>
+          <button type="button" class="icon-btn menu-toggle" data-menu-toggle aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <nav class="mobile-menu" id="mobile-menu" aria-label="Mobile navigation">
+    <ul>
+      <li><a href="index.html#features">Features</a></li>
+      <li><a href="index.html#demo">Demo</a></li>
+      <li><a href="index.html#download">Download</a></li>
+      <li><a href="guide.html" aria-current="page">Guide</a></li>
+    </ul>
+  </nav>
+
+  <main id="main-content">
+    <div class="guide-hero">
+      <div class="container">
+        <h1>AltairCAM User Guide</h1>
+        <p>Step-by-step instructions covering installation, KiCad exports, loading files and cutting conditions, previewing and G-code export, built-in AI chat, and CLI/MCP integration.</p>
+      </div>
+    </div>
+
+    <div class="container guide-layout">
+      <aside aria-label="Table of contents">
+        <nav class="toc-desktop">
+          <p class="toc-title">On this page</p>
+          <ul class="toc-list">
+            <li><a href="#install">Installation &amp; Updates</a></li>
+            <li><a href="#kicad-export">Exporting from KiCad</a></li>
+            <li><a href="#load-and-setup">Loading &amp; Conditions</a></li>
+            <li><a href="#preview-and-export">Preview &amp; G-code Export</a></li>
+            <li><a href="#reference">Feature Reference</a></li>
+            <li><a href="#ai-chat">Built-in AI Chat</a></li>
+            <li><a href="#cli-mcp">CLI &amp; MCP Server</a></li>
+            <li><a href="#faq">FAQ</a></li>
+          </ul>
+        </nav>
+
+        <details class="toc-mobile">
+          <summary>On this page</summary>
+          <ul class="toc-list">
+            <li><a href="#install">Installation &amp; Updates</a></li>
+            <li><a href="#kicad-export">Exporting from KiCad</a></li>
+            <li><a href="#load-and-setup">Loading &amp; Conditions</a></li>
+            <li><a href="#preview-and-export">Preview &amp; G-code Export</a></li>
+            <li><a href="#reference">Feature Reference</a></li>
+            <li><a href="#ai-chat">Built-in AI Chat</a></li>
+            <li><a href="#cli-mcp">CLI &amp; MCP Server</a></li>
+            <li><a href="#faq">FAQ</a></li>
+          </ul>
+        </details>
+      </aside>
+
+      <article class="guide-content">
+        <section id="install">
+          <h2>Installation &amp; Updates</h2>
+          <p>Download the latest <code>AltairCAM-windows-x86_64.exe</code> directly from the button below. No installation is required—place it in any folder and launch it directly.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/Altairu/AltairCAM/releases/latest" data-download-exe>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>
+              <span>Download for Windows (<span data-release-version>v2.4.3</span>)</span>
+            </a>
+            <a class="btn btn-secondary" href="index.html#download">CLI &amp; All Downloads</a>
+          </div>
+          <p>When a newer release is available, AltairCAM displays a notification at startup so you can update from inside the app. Older versions are available on the GitHub <a href="https://github.com/Altairu/AltairCAM/releases" target="_blank" rel="noopener noreferrer">Releases page</a>.</p>
+
+          <h3>Building from Source</h3>
+          <p>With a Rust toolchain installed, run the following commands to produce <code>target/release/AltairCAM.exe</code> and <code>target/release/altaircam-cli.exe</code>.</p>
+          <div class="code-block">
+            <div class="code-header">
+              <span id="guide-build-label">Build commands</span>
+              <button type="button" class="copy-btn" data-copy-target="guide-build-cmd">Copy</button>
+            </div>
+            <pre role="region" aria-labelledby="guide-build-label" tabindex="0"><code id="guide-build-cmd">git clone https://github.com/Altairu/AltairCAM.git
+cd AltairCAM
+cargo build --release</code></pre>
+          </div>
+        </section>
+
+        <section id="kicad-export">
+          <h2>Exporting from KiCad</h2>
+          <p>Export the following three files from your KiCad PCB project before opening AltairCAM:</p>
+          <div class="table-wrap">
+            <table class="guide-table">
+              <thead>
+                <tr>
+                  <th>File</th>
+                  <th>Purpose</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>B_Cu.gbr</code></td>
+                  <td>Bottom copper pattern</td>
+                </tr>
+                <tr>
+                  <td><code>Edge_Cuts.gbr</code></td>
+                  <td>Board outline</td>
+                </tr>
+                <tr>
+                  <td><code>drill.drl</code></td>
+                  <td>Excellon drill file</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>Set the Drill Origin</h3>
+          <p>Place the drill origin at the bottom-left corner of the board before plotting so it aligns easily with your CNC workpiece origin.</p>
+          <div class="guide-media-grid">
+            <figure class="guide-figure">
+              <img src="../assets/media/guide/kicad-origin-1.png" alt="Selecting the drill origin tool in KiCad" width="327" height="234" loading="lazy">
+              <figcaption>Select the drill origin tool</figcaption>
+            </figure>
+            <figure class="guide-figure">
+              <img src="../assets/media/guide/kicad-origin-2.png" alt="Drill origin placed at the bottom-left corner of the PCB" width="328" height="635" loading="lazy">
+              <figcaption>Place the origin at the bottom-left corner</figcaption>
+            </figure>
+          </div>
+
+          <h3>Export Gerber Files</h3>
+          <p>Open Plot in the PCB Editor and export RS-274X Gerber files. Select <code>B.Cu</code> and <code>Edge.Cuts</code> for bottom-side milling, or <code>F.Cu</code> for top-side copper.</p>
+          <div class="guide-media-grid">
+            <figure class="guide-figure">
+              <img src="../assets/media/guide/kicad-gerber-1.png" alt="Opening the Plot menu in KiCad" width="479" height="363" loading="lazy">
+              <figcaption>Open Fabrication Outputs &gt; Plot</figcaption>
+            </figure>
+            <figure class="guide-figure">
+              <img src="../assets/media/guide/kicad-gerber-2.png" alt="KiCad Gerber plot settings dialog" width="682" height="517" loading="lazy">
+              <figcaption>Select target layers and plot Gerber files</figcaption>
+            </figure>
+          </div>
+
+          <h3>Export Drill File</h3>
+          <p>Generate the drill file in Excellon format from the PCB Editor to record hole positions and diameters.</p>
+          <div class="guide-media-grid">
+            <figure class="guide-figure">
+              <img src="../assets/media/guide/kicad-drill-1.png" alt="Generate Drill Files button in KiCad" width="622" height="187" loading="lazy">
+              <figcaption>Click Generate Drill Files</figcaption>
+            </figure>
+            <figure class="guide-figure">
+              <img src="../assets/media/guide/kicad-drill-2.png" alt="KiCad Excellon drill generation dialog" width="671" height="523" loading="lazy">
+              <figcaption>Export drill data in Excellon format</figcaption>
+            </figure>
+          </div>
+
+          <h3>Verify Output Files</h3>
+          <p>Confirm that all required files are present in your output folder. Exact filenames vary depending on your KiCad settings.</p>
+          <div class="code-block">
+            <div class="code-header">
+              <span id="gerber-tree-label">Example output directory</span>
+            </div>
+            <pre role="region" aria-labelledby="gerber-tree-label" tabindex="0"><code>Gerber/
+  Board-B_Cu.gbr
+  Board-Edge_Cuts.gbr
+  Board-PTH.drl</code></pre>
+          </div>
+          <figure class="guide-figure">
+            <img src="../assets/media/guide/kicad-files.png" alt="Exported Gerber and drill files in File Explorer" width="579" height="336" loading="lazy">
+            <figcaption>Example exported Gerber and drill files</figcaption>
+          </figure>
+        </section>
+
+        <section id="load-and-setup">
+          <h2>Loading Files &amp; Cutting Conditions</h2>
+          <p>Select your bottom copper, board outline, and drill files from the tabs in the left panel. When mirroring for bottom-side milling, apply the same mirror axis (for example X-axis mirror) to all three files.</p>
+          <figure class="guide-figure">
+            <img src="../assets/media/guide/load-mirror.png" alt="Mirroring all three layers along the same X axis" width="1395" height="222" loading="lazy">
+            <figcaption>Use the same mirror direction for copper, outline, and drill</figcaption>
+          </figure>
+          <figure class="guide-figure">
+            <img src="../assets/media/guide/load-all.png" alt="Load All button in AltairCAM" width="428" height="114" loading="lazy">
+            <figcaption>Click "Load All" after selecting each file</figcaption>
+          </figure>
+          <figure class="guide-figure">
+            <img src="../assets/media/guide/load-preview.png" alt="2D preview right after loading files" width="1913" height="1134" loading="lazy">
+            <figcaption>Verify trace, hole, and outline alignment after loading</figcaption>
+          </figure>
+          <div class="callout copper">
+            Always verify that layer positions and mirror orientation are correct before generating G-code.
+          </div>
+
+          <h3>Isolation Routing &amp; Hole Milling</h3>
+          <p>Isolation routing cuts around copper traces to electrically separate adjacent nets. With V-bits, groove width depends on Z cutting depth—cutting too deep can narrow or break traces, so verify the board surface height first.</p>
+          <p>AltairCAM also supports milling large holes using an end mill.</p>
+          <figure class="guide-figure">
+            <img src="../assets/media/guide/drill-mill-holes.png" alt="End-mill hole milling option in AltairCAM" width="640" height="92" loading="lazy">
+            <figcaption>Configure end-mill hole milling for larger holes</figcaption>
+          </figure>
+
+          <h3>Board Outline &amp; Holding Tabs</h3>
+          <p>Add holding tabs (Gaps) when cutting the board outline so the PCB stays securely attached during milling.</p>
+          <figure class="guide-figure">
+            <img src="../assets/media/guide/outline-tabs.png" alt="Holding tab settings in AltairCAM" width="450" height="132" loading="lazy">
+            <figcaption>Holding tab configuration for outline cuts</figcaption>
+          </figure>
+
+          <h3>Example Parameter Settings</h3>
+          <p>Below are real parameters used to mill a power distribution board with a single Tosa Masanori VC bit. Adjust them for your own tooling and copper clad stock.</p>
+          <div class="table-wrap">
+            <table class="guide-table">
+              <thead>
+                <tr>
+                  <th>Operation</th>
+                  <th>Settings</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Isolation</td>
+                  <td>Cut depth Z = -0.100 mm / Feed 100 mm/min / Spindle 12000 rpm</td>
+                </tr>
+                <tr>
+                  <td>Board Outline</td>
+                  <td>Tool dia 1.00 mm / Depth -1.60 mm / Step depth 0.30 mm / Feed 80 mm/min / Spindle 10000 rpm / 2 holding tabs (top &amp; bottom), width 2.0 mm</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="guide-media-grid cols-3">
+            <figure class="guide-figure">
+              <img src="../assets/media/guide/param-copper.png" alt="Copper isolation parameters example" width="346" height="612" loading="lazy">
+              <figcaption>Copper isolation example</figcaption>
+            </figure>
+            <figure class="guide-figure">
+              <img src="../assets/media/guide/param-drill.png" alt="Drill parameters example" width="360" height="441" loading="lazy">
+              <figcaption>Drill example</figcaption>
+            </figure>
+            <figure class="guide-figure">
+              <img src="../assets/media/guide/param-outline.png" alt="Board outline parameters example" width="357" height="532" loading="lazy">
+              <figcaption>Outline example</figcaption>
+            </figure>
+          </div>
+        </section>
+
+        <section id="preview-and-export">
+          <h2>Preview, Simulation &amp; G-code Export</h2>
+          <p>Inspect your toolpaths in the 2D preview, 3D view, and G-code simulator before saving NC files.</p>
+
+          <h3>2D Preview</h3>
+          <ul class="checklist">
+            <li>Are copper traces formed cleanly?</li>
+            <li>Is there any unwanted remaining copper?</li>
+            <li>Are all drill holes aligned properly?</li>
+            <li>Is the board outline positioned correctly?</li>
+          </ul>
+          <figure class="guide-figure">
+            <img src="../assets/media/guide/preview-2d.png" alt="AltairCAM 2D preview" width="1135" height="861" loading="lazy">
+            <figcaption>Checking patterns and toolpaths in 2D preview</figcaption>
+          </figure>
+
+          <h3>3D View</h3>
+          <p>Inspect the post-milling board shape in 3D with tool width and cut position applied.</p>
+          <figure class="guide-figure">
+            <img src="../assets/media/guide/preview-3d.png" alt="AltairCAM 3D preview" width="1226" height="843" loading="lazy">
+            <figcaption>Checking the finished result in 3D view</figcaption>
+          </figure>
+
+          <h3>G-code Simulator</h3>
+          <ul class="checklist">
+            <li>Are rapid and cutting paths free of collisions?</li>
+            <li>Does the cut area stay within the blank PCB?</li>
+            <li>Is the Z-axis plunge depth as expected?</li>
+            <li>Are there any unintended cuts or abnormal moves?</li>
+            <li>Does the estimated machining time look reasonable?</li>
+          </ul>
+          <div class="guide-media-grid">
+            <figure class="guide-figure">
+              <img src="../assets/media/guide/sim-1.png" alt="G-code simulator control panel" width="396" height="715" loading="lazy">
+              <figcaption>Simulator control panel</figcaption>
+            </figure>
+            <figure class="guide-figure">
+              <img src="../assets/media/guide/sim-2.png" alt="G-code simulation rendered with actual tool width" width="1441" height="1074" loading="lazy">
+              <figcaption>Simulation with actual tool width rendering</figcaption>
+            </figure>
+          </div>
+
+          <h3>Export NC Files</h3>
+          <p>Once verified, save your NC files from the G-code export panel. Organizing them by operation keeps machining straightforward.</p>
+          <div class="code-block">
+            <div class="code-header">
+              <span id="nc-tree-label">Example NC file layout</span>
+            </div>
+            <pre role="region" aria-labelledby="nc-tree-label" tabindex="0"><code>NC/
+  isolation.nc
+  drilling.nc
+  outline.nc</code></pre>
+          </div>
+          <figure class="guide-figure">
+            <img src="../assets/media/guide/export-nc.png" alt="G-code export panel in AltairCAM" width="382" height="715" loading="lazy">
+            <figcaption>Save NC files from the G-code export panel</figcaption>
+          </figure>
+
+          <h3>Tips for Actual CNC Milling</h3>
+          <ul>
+            <li>Apply strong double-sided tape in parallel strips without overlapping so the board sits flat on the spoilboard.</li>
+            <li>Jog to the bottom-left corner, gently touch the copper surface with the bit, and zero X, Y, and Z work coordinates.</li>
+            <li>Keep the same work origin across isolation, drilling, and outline cuts to avoid misalignment.</li>
+            <li>Wear a mask or use dust extraction for fiberglass dust, and keep hands away from the spindle while running.</li>
+          </ul>
+          <div class="callout">
+            For an additional walkthrough with photos (in Japanese), see <a href="https://qiita.com/_Altair_/items/89e248083b810d89da5b" target="_blank" rel="noopener noreferrer">Machining a Circuit Designed in KiCad with CNC - G-code Generation</a>.
+          </div>
+        </section>
+
+        <section id="reference">
+          <h2>Feature Reference</h2>
+          <div class="table-wrap">
+            <table class="guide-table">
+              <thead>
+                <tr>
+                  <th>Feature</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Gerber Import</td>
+                  <td>RS-274X Gerber support including aperture macros and polarity switching.</td>
+                </tr>
+                <tr>
+                  <td>Isolation Routing</td>
+                  <td>Copper trace merging and configurable multi-pass isolation toolpath generation.</td>
+                </tr>
+                <tr>
+                  <td>DRC Check</td>
+                  <td>Measures minimum trace width and clearance and highlights unmachinable areas.</td>
+                </tr>
+                <tr>
+                  <td>Board Outline</td>
+                  <td>Outside / inside / on-line cutting position switching, margins, holding tabs (Gaps), and multi-pass Z depth.</td>
+                </tr>
+                <tr>
+                  <td>Drilling</td>
+                  <td>Excellon drill import, slotted holes, and end-mill hole milling (Mill Holes).</td>
+                </tr>
+                <tr>
+                  <td>Preview &amp; Presets</td>
+                  <td>Post-milling 2D preview, 3D view, machining time estimation, tool presets, auto-saved settings, and project export.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="ai-chat">
+          <h2>Built-in AI Chat</h2>
+          <p>Click the "AI Chat" button in the top-right corner of AltairCAM to open the assistant panel and discuss cutting conditions using the current board dimensions and DRC results.</p>
+          <ul>
+            <li>OpenAI-compatible APIs including OpenAI, Ollama, and LM Studio.</li>
+            <li>Direct Gemini API configuration.</li>
+            <li>ACP mode for external CLI agents such as Gemini CLI.</li>
+          </ul>
+          <p>In API mode, tool calls from the AI update settings and apply presets to the live preview in real time.</p>
+        </section>
+
+        <section id="cli-mcp">
+          <h2>CLI &amp; MCP Server</h2>
+          <p>The bundled <code>altaircam-cli</code> provides command-line automation and a stdio MCP (Model Context Protocol) server for external AI agents.</p>
+
+          <h3>Inspect Project Info &amp; DRC</h3>
+          <div class="code-block">
+            <div class="code-header">
+              <span id="cli-info-label">altaircam-cli info</span>
+              <button type="button" class="copy-btn" data-copy-target="cli-info-cmd">Copy</button>
+            </div>
+            <pre role="region" aria-labelledby="cli-info-label" tabindex="0"><code id="cli-info-cmd">altaircam-cli info --b-cu board-B_Cu.gbr --edge board-Edge_Cuts.gbr --drill board.drl</code></pre>
+          </div>
+
+          <h3>Generate G-code</h3>
+          <p>Pass <code>b_cu</code>, <code>edge_cuts</code>, or <code>drill</code> to <code>--layer</code>.</p>
+          <div class="code-block">
+            <div class="code-header">
+              <span id="cli-gen-label">altaircam-cli generate</span>
+              <button type="button" class="copy-btn" data-copy-target="cli-gen-cmd">Copy</button>
+            </div>
+            <pre role="region" aria-labelledby="cli-gen-label" tabindex="0"><code id="cli-gen-cmd">altaircam-cli generate --layer b_cu --output b_cu.nc --b-cu board-B_Cu.gbr</code></pre>
+          </div>
+
+          <h3>MCP Client Configuration</h3>
+          <p>Register <code>altaircam-cli</code> in an MCP client such as Claude Desktop:</p>
+          <div class="code-block">
+            <div class="code-header">
+              <span id="mcp-json-label">MCP configuration example</span>
+              <button type="button" class="copy-btn" data-copy-target="mcp-json-code">Copy</button>
+            </div>
+            <pre role="region" aria-labelledby="mcp-json-label" tabindex="0"><code id="mcp-json-code">{
+  "mcpServers": {
+    "altaircam": {
+      "command": "C:\\path\\to\\altaircam-cli.exe",
+      "args": ["mcp"]
+    }
+  }
+}</code></pre>
+          </div>
+        </section>
+
+        <section id="faq">
+          <section class="accordion" aria-labelledby="faq-heading">
+            <h2 id="faq-heading">Frequently Asked Questions</h2>
+            <details>
+              <summary>Do I need to install AltairCAM?</summary>
+              <div class="accordion-body">
+                <p>No. <code>AltairCAM-windows-x86_64.exe</code> runs as a standalone executable with no external dependencies. Place it in any folder and launch it directly.</p>
+              </div>
+            </details>
+            <details>
+              <summary>How do updates work?</summary>
+              <div class="accordion-body">
+                <p>At startup, AltairCAM checks GitHub Releases and notifies you if a newer version is available so you can update from inside the app.</p>
+              </div>
+            </details>
+            <details>
+              <summary>Can I use a local LLM with the built-in AI chat?</summary>
+              <div class="accordion-body">
+                <p>Yes. OpenAI-compatible local servers such as Ollama and LM Studio are supported.</p>
+              </div>
+            </details>
+            <details>
+              <summary>Where can I report bugs or request features?</summary>
+              <div class="accordion-body">
+                <p>Please open an issue on GitHub <a href="https://github.com/Altairu/AltairCAM/issues" target="_blank" rel="noopener noreferrer">Issues</a>. See CONTRIBUTING.md in the repository for contribution guidelines.</p>
+              </div>
+            </details>
+          </section>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>AltairCAM — MIT License</p>
+      <ul class="footer-links">
+        <li><a href="index.html">Home</a></li>
+        <li><a href="https://github.com/Altairu/AltairCAM" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+        <li><a href="https://github.com/Altairu/AltairCAM/releases" target="_blank" rel="noopener noreferrer">Releases</a></li>
+        <li><a href="https://github.com/Altairu/AltairCAM/issues" target="_blank" rel="noopener noreferrer">Issues</a></li>
+        <li><a href="https://qiita.com/_Altair_/items/89e248083b810d89da5b" target="_blank" rel="noopener noreferrer">Qiita Article (JA)</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>
