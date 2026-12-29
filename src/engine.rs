@@ -516,6 +516,52 @@ impl CamEngine {
         Ok(updated)
     }
 
+    /// 対象レイヤーと名前を指定してプリセットを適用する
+    pub fn apply_preset_for_layer(
+        &mut self,
+        target_layer: &str,
+        preset_name: &str,
+    ) -> Result<LayerConfig, String> {
+        let target_norm = target_layer.to_ascii_lowercase();
+        let preset = self
+            .config
+            .presets
+            .iter()
+            .find(|p| {
+                p.name == preset_name && p.target_layer.to_ascii_lowercase() == target_norm
+            })
+            .cloned()
+            .ok_or_else(|| {
+                format!(
+                    "レイヤー '{}' 用のプリセット '{}' が見つかりません",
+                    target_layer, preset_name
+                )
+            })?;
+
+        let updated = match target_norm.as_str() {
+            "b_cu" | "bcu" => {
+                self.config.b_cu.apply_preset(&preset);
+                self.config.b_cu.clone()
+            }
+            "edge_cuts" | "edge" => {
+                self.config.edge_cuts.apply_preset(&preset);
+                self.config.edge_cuts.clone()
+            }
+            "drill" => {
+                self.config.drill.apply_preset(&preset);
+                self.config.drill.clone()
+            }
+            _ => {
+                return Err(format!(
+                    "プリセットの target_layer が不正です: {}",
+                    preset.target_layer
+                ))
+            }
+        };
+        self.regenerate_all();
+        Ok(updated)
+    }
+
     /// AI からの設定変更アクションをまとめて適用し、変更があればツールパスを再生成する
     pub fn apply_ai_actions(&mut self, actions: Vec<AiAction>) -> (bool, Vec<String>) {
         if actions.is_empty() {
@@ -785,5 +831,25 @@ mod tests {
         assert_eq!(logs.len(), 2);
         assert_eq!(engine.config.b_cu.isolation_passes, 4);
         assert!((engine.config.b_cu.tool_diameter - expected_td).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_apply_preset_for_layer_tosa_vc() {
+        let mut engine = CamEngine::new(AppProjectConfig::default());
+        engine.config.edge_cuts.tool_diameter = 2.0;
+        engine.config.edge_cuts.edge_gap_mode = crate::config::EdgeGapMode::None;
+        engine.config.drill.mill_holes = false;
+
+        let edge = engine
+            .apply_preset_for_layer("Edge_Cuts", crate::config::TOSA_VC_PRESET_NAME)
+            .expect("Edge_Cuts 用プリセットの適用に成功すること");
+        assert!((edge.tool_diameter - 0.8).abs() < 1e-6);
+        assert_eq!(edge.edge_gap_mode, crate::config::EdgeGapMode::TopBottom);
+
+        let drill = engine
+            .apply_preset_for_layer("Drill", crate::config::TOSA_VC_PRESET_NAME)
+            .expect("Drill 用プリセットの適用に成功すること");
+        assert!(drill.mill_holes);
+        assert_eq!(drill.mirror_axis, crate::core::mirror::MirrorAxis::X);
     }
 }

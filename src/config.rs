@@ -113,6 +113,16 @@ pub struct ToolPreset {
     pub spindle_speed: u32,
     pub isolation_passes: usize,
     pub isolation_overlap: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mirror_axis: Option<MirrorAxis>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge_cut_mode: Option<EdgeCutMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge_gap_mode: Option<EdgeGapMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge_gap_size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mill_holes: Option<bool>,
 }
 
 impl ToolPreset {
@@ -130,13 +140,41 @@ impl ToolPreset {
             spindle_speed: cfg.spindle_speed,
             isolation_passes: cfg.isolation_passes,
             isolation_overlap: cfg.isolation_overlap,
+            mirror_axis: Some(cfg.mirror_axis),
+            edge_cut_mode: Some(cfg.edge_cut_mode),
+            edge_gap_mode: Some(cfg.edge_gap_mode),
+            edge_gap_size: Some(cfg.edge_gap_size),
+            mill_holes: Some(cfg.mill_holes),
         }
     }
+}
+
+/// 初期テンプレートプリセット名
+pub const TOSA_VC_PRESET_NAME: &str = "土佐昌典VC";
+
+/// 各レイヤー用の土佐昌典VCプリセットを生成する
+fn tosa_vc_preset_for_layer(target_layer: &str) -> Option<ToolPreset> {
+    let cfg = match target_layer {
+        "B_Cu" => LayerConfig::default_b_cu(),
+        "Edge_Cuts" => LayerConfig::default_edge_cuts(),
+        "Drill" => LayerConfig::default_drill(),
+        _ => return None,
+    };
+    Some(ToolPreset::from_layer(
+        TOSA_VC_PRESET_NAME.to_string(),
+        target_layer,
+        &cfg,
+    ))
 }
 
 /// デフォルトの切削条件プリセット群を生成する
 pub fn default_tool_presets() -> Vec<ToolPreset> {
     vec![
+        ToolPreset::from_layer(
+            TOSA_VC_PRESET_NAME.to_string(),
+            "B_Cu",
+            &LayerConfig::default_b_cu(),
+        ),
         ToolPreset {
             name: "B_Cu 標準 Vカッター (0.1mm)".to_string(),
             target_layer: "B_Cu".to_string(),
@@ -149,6 +187,11 @@ pub fn default_tool_presets() -> Vec<ToolPreset> {
             spindle_speed: 10000,
             isolation_passes: 1,
             isolation_overlap: 0.25,
+            mirror_axis: None,
+            edge_cut_mode: None,
+            edge_gap_mode: None,
+            edge_gap_size: None,
+            mill_holes: None,
         },
         ToolPreset {
             name: "B_Cu エンドミル (0.2mm / 2周)".to_string(),
@@ -162,7 +205,17 @@ pub fn default_tool_presets() -> Vec<ToolPreset> {
             spindle_speed: 12000,
             isolation_passes: 2,
             isolation_overlap: 0.25,
+            mirror_axis: None,
+            edge_cut_mode: None,
+            edge_gap_mode: None,
+            edge_gap_size: None,
+            mill_holes: None,
         },
+        ToolPreset::from_layer(
+            TOSA_VC_PRESET_NAME.to_string(),
+            "Edge_Cuts",
+            &LayerConfig::default_edge_cuts(),
+        ),
         ToolPreset {
             name: "Edge_Cuts FR-4 1.6mm用 (1.0mm)".to_string(),
             target_layer: "Edge_Cuts".to_string(),
@@ -175,6 +228,11 @@ pub fn default_tool_presets() -> Vec<ToolPreset> {
             spindle_speed: 10000,
             isolation_passes: 1,
             isolation_overlap: 0.0,
+            mirror_axis: None,
+            edge_cut_mode: None,
+            edge_gap_mode: None,
+            edge_gap_size: None,
+            mill_holes: None,
         },
         ToolPreset {
             name: "Edge_Cuts 細径エンドミル (0.8mm)".to_string(),
@@ -188,7 +246,17 @@ pub fn default_tool_presets() -> Vec<ToolPreset> {
             spindle_speed: 12000,
             isolation_passes: 1,
             isolation_overlap: 0.0,
+            mirror_axis: None,
+            edge_cut_mode: None,
+            edge_gap_mode: None,
+            edge_gap_size: None,
+            mill_holes: None,
         },
+        ToolPreset::from_layer(
+            TOSA_VC_PRESET_NAME.to_string(),
+            "Drill",
+            &LayerConfig::default_drill(),
+        ),
         ToolPreset {
             name: "Drill 標準 (0.8mm)".to_string(),
             target_layer: "Drill".to_string(),
@@ -201,6 +269,11 @@ pub fn default_tool_presets() -> Vec<ToolPreset> {
             spindle_speed: 10000,
             isolation_passes: 1,
             isolation_overlap: 0.0,
+            mirror_axis: None,
+            edge_cut_mode: None,
+            edge_gap_mode: None,
+            edge_gap_size: None,
+            mill_holes: None,
         },
     ]
 }
@@ -250,6 +323,21 @@ impl LayerConfig {
         self.spindle_speed = preset.spindle_speed;
         self.isolation_passes = preset.isolation_passes;
         self.isolation_overlap = preset.isolation_overlap;
+        if let Some(mirror_axis) = preset.mirror_axis {
+            self.mirror_axis = mirror_axis;
+        }
+        if let Some(edge_cut_mode) = preset.edge_cut_mode {
+            self.edge_cut_mode = edge_cut_mode;
+        }
+        if let Some(edge_gap_mode) = preset.edge_gap_mode {
+            self.edge_gap_mode = edge_gap_mode;
+        }
+        if let Some(edge_gap_size) = preset.edge_gap_size {
+            self.edge_gap_size = edge_gap_size;
+        }
+        if let Some(mill_holes) = preset.mill_holes {
+            self.mill_holes = mill_holes;
+        }
     }
 
     pub fn default_b_cu() -> Self {
@@ -382,10 +470,33 @@ impl AppProjectConfig {
             .and_then(|p| p.parent().map(|d| d.join("altaircam_config.json")))
     }
 
+    /// 各レイヤーの先頭に土佐昌典VCプリセットが無ければ補完する
+    pub fn ensure_tosa_vc_presets(&mut self) {
+        for layer in ["B_Cu", "Edge_Cuts", "Drill"] {
+            let exists = self
+                .presets
+                .iter()
+                .any(|p| p.target_layer == layer && p.name == TOSA_VC_PRESET_NAME);
+            if !exists {
+                if let Some(preset) = tosa_vc_preset_for_layer(layer) {
+                    let insert_idx = self
+                        .presets
+                        .iter()
+                        .position(|p| p.target_layer == layer)
+                        .unwrap_or(self.presets.len());
+                    self.presets.insert(insert_idx, preset);
+                }
+            }
+        }
+    }
+
     pub fn load_from_file<P: AsRef<Path>>(path: P) -> Result<Self, String> {
         let data = fs::read_to_string(path.as_ref())
             .map_err(|e| format!("設定の読み込みに失敗しました: {}", e))?;
-        serde_json::from_str(&data).map_err(|e| format!("設定の解析に失敗しました: {}", e))
+        let mut cfg: Self = serde_json::from_str(&data)
+            .map_err(|e| format!("設定の解析に失敗しました: {}", e))?;
+        cfg.ensure_tosa_vc_presets();
+        Ok(cfg)
     }
 
     pub fn save_to_file<P: AsRef<Path>>(&self, path: P) -> Result<(), String> {
@@ -516,5 +627,71 @@ mod tests {
         assert!(cfg.drill.mill_holes);
         assert_eq!(cfg.theme, ThemeMode::Light);
         assert_eq!(cfg.proxy.mode, ProxyMode::Environment);
+    }
+
+    #[test]
+    fn test_tosa_vc_presets_at_top_and_backfill() {
+        let cfg = AppProjectConfig::default();
+
+        for layer in ["B_Cu", "Edge_Cuts", "Drill"] {
+            let first = cfg
+                .presets
+                .iter()
+                .find(|p| p.target_layer == layer)
+                .expect("各レイヤーにプリセットが存在すること");
+            assert_eq!(first.name, TOSA_VC_PRESET_NAME);
+        }
+
+        // 既存プリセットのみのJSONから補完した場合も各レイヤー先頭に挿入されること
+        let mut old_cfg = AppProjectConfig::default();
+        old_cfg.presets.retain(|p| p.name != TOSA_VC_PRESET_NAME);
+        old_cfg.ensure_tosa_vc_presets();
+
+        for layer in ["B_Cu", "Edge_Cuts", "Drill"] {
+            let first = old_cfg
+                .presets
+                .iter()
+                .find(|p| p.target_layer == layer)
+                .expect("補完後に各レイヤーの先頭プリセットが存在すること");
+            assert_eq!(first.name, TOSA_VC_PRESET_NAME);
+        }
+
+        // 任意フィールド（反転・保持タブ・Mill Holes）もプリセットから適用されること
+        let mut b_cu = LayerConfig::default_b_cu();
+        b_cu.mirror_axis = MirrorAxis::None;
+        let b_cu_preset = old_cfg
+            .presets
+            .iter()
+            .find(|p| p.target_layer == "B_Cu" && p.name == TOSA_VC_PRESET_NAME)
+            .unwrap();
+        b_cu.apply_preset(b_cu_preset);
+        assert_eq!(b_cu.mirror_axis, MirrorAxis::X);
+        assert!((b_cu.cut_depth - (-0.1)).abs() < 1e-6);
+        assert!((b_cu.feed_rate - 120.0).abs() < 1e-6);
+        assert_eq!(b_cu.spindle_speed, 12000);
+
+        let mut edge = LayerConfig::default_edge_cuts();
+        edge.edge_gap_mode = EdgeGapMode::None;
+        let edge_preset = old_cfg
+            .presets
+            .iter()
+            .find(|p| p.target_layer == "Edge_Cuts" && p.name == TOSA_VC_PRESET_NAME)
+            .unwrap();
+        edge.apply_preset(edge_preset);
+        assert_eq!(edge.mirror_axis, MirrorAxis::X);
+        assert!((edge.tool_diameter - 0.8).abs() < 1e-6);
+        assert!((edge.pass_depth - 0.3).abs() < 1e-6);
+        assert_eq!(edge.edge_gap_mode, EdgeGapMode::TopBottom);
+
+        let mut drill = LayerConfig::default_drill();
+        drill.mill_holes = false;
+        let drill_preset = old_cfg
+            .presets
+            .iter()
+            .find(|p| p.target_layer == "Drill" && p.name == TOSA_VC_PRESET_NAME)
+            .unwrap();
+        drill.apply_preset(drill_preset);
+        assert_eq!(drill.mirror_axis, MirrorAxis::X);
+        assert!(drill.mill_holes);
     }
 }

@@ -875,7 +875,7 @@ impl AltairCamApp {
                             ))
                             .clicked()
                         {
-                            match self.engine.apply_preset(&selected_name) {
+                            match self.engine.apply_preset_for_layer(target_layer, &selected_name) {
                                 Ok(_) => {
                                     self.save_default_config();
                                     self.log(if is_en() {
