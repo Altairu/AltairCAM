@@ -433,10 +433,21 @@ code {
 
 .hero h1 {
   margin: 0 0 1rem;
-  font-size: clamp(2.1rem, 4.6vw, 3.3rem);
-  line-height: 1.15;
+  font-size: clamp(1.9rem, 3.8vw, 2.75rem);
+  line-height: 1.25;
   letter-spacing: -0.025em;
   color: var(--text);
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+  word-break: auto-phrase;
+}
+
+.nowrap {
+  display: inline-block;
 }
 
 .hero-lead {
