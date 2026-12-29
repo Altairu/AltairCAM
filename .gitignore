@@ -7,3 +7,7 @@ legacy_python/
 .agents/hooks.json
 .agents/scripts/deck-hook.mjs
 .gemini/
+# Promo video workspace
+promo-video/
+.agents
+skills-lock.json
