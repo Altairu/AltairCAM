@@ -473,6 +473,55 @@ impl AltairCamApp {
             }
         }
     }
+
+    fn export_combined_gcode(&mut self) {
+        self.regenerate_all_toolpaths();
+        let pause = self.engine.config.combined_pause_between_layers;
+        match self.engine.build_combined_gcode_lines(pause) {
+            Ok((lines, layers)) => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name("AltairCAM_combined.nc")
+                    .add_filter("G-Code", &["nc", "gcode"])
+                    .save_file()
+                {
+                    match GCodeGenerator::save_to_file(&lines, &path) {
+                        Ok(()) => self.log(if is_en() {
+                            format!(
+                                "Exported combined G-Code ({}): {}",
+                                layers.join(" -> "),
+                                path.display()
+                            )
+                        } else {
+                            format!(
+                                "結合Gコード出力 ({}): {}",
+                                layers.join(" -> "),
+                                path.display()
+                            )
+                        }),
+                        Err(e) => self.log(e),
+                    }
+                }
+            }
+            Err(e) => self.log(e),
+        }
+    }
+
+    fn simulate_combined_gcode(&mut self) {
+        self.regenerate_all_toolpaths();
+        let pause = self.engine.config.combined_pause_between_layers;
+        match self.engine.build_combined_gcode_lines(pause) {
+            Ok((lines, layers)) => {
+                let label = format!("Combined ({})", layers.join(" -> "));
+                self.simulator.load_gcode_lines_with_tool(
+                    &label,
+                    &lines,
+                    self.engine.config.b_cu.tool_diameter,
+                );
+                self.active_view_tab = ViewTab::Simulation;
+            }
+            Err(e) => self.log(e),
+        }
+    }
 }
 
 impl eframe::App for AltairCamApp {
@@ -561,6 +610,39 @@ impl eframe::App for AltairCamApp {
                     {
                         self.export_all_gcodes_to_folder();
                         ui.close();
+                    }
+                    ui.separator();
+                    if ui
+                        .button(t(
+                            "結合Gコードを1ファイルで出力...",
+                            "Export Combined G-Code (Single File)...",
+                        ))
+                        .clicked()
+                    {
+                        self.export_combined_gcode();
+                        ui.close();
+                    }
+                    if ui
+                        .button(t(
+                            "結合Gコードをシミュレーション",
+                            "Simulate Combined G-Code",
+                        ))
+                        .clicked()
+                    {
+                        self.simulate_combined_gcode();
+                        ui.close();
+                    }
+                    if ui
+                        .checkbox(
+                            &mut self.engine.config.combined_pause_between_layers,
+                            t(
+                                "結合時に工程間で一時停止 (M0) を入れる",
+                                "Pause (M0) Between Layers in Combined G-Code",
+                            ),
+                        )
+                        .changed()
+                    {
+                        self.save_default_config();
                     }
                 });
 
@@ -865,6 +947,24 @@ impl eframe::App for AltairCamApp {
                                     }
                                     Err(e) => self.log(e),
                                 }
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            if ui
+                                .button(t("全工程を1ファイル出力...", "Export Combined..."))
+                                .on_hover_text(t(
+                                    "有効な全レイヤーを B_Cu -> Drill -> Edge_Cuts の順で1つのGコードに結合して出力します。",
+                                    "Combines all enabled layers into one G-code file in order: B_Cu -> Drill -> Edge_Cuts.",
+                                ))
+                                .clicked()
+                            {
+                                self.export_combined_gcode();
+                            }
+                            if ui
+                                .button(t("全工程シミュレート", "Simulate All"))
+                                .clicked()
+                            {
+                                self.simulate_combined_gcode();
                             }
                         });
                     });

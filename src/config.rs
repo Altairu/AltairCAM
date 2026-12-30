@@ -508,6 +508,8 @@ pub struct AppProjectConfig {
     pub language: Language,
     #[serde(default)]
     pub icon_mode: AppIconMode,
+    #[serde(default)]
+    pub combined_pause_between_layers: bool,
 }
 
 impl Default for AppProjectConfig {
@@ -523,6 +525,7 @@ impl Default for AppProjectConfig {
             proxy: ProxyConfig::default(),
             language: Language::default(),
             icon_mode: AppIconMode::default(),
+            combined_pause_between_layers: false,
         }
     }
 }

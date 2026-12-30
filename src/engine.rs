@@ -894,13 +894,123 @@ impl CamEngine {
         })
     }
 
+    /// 有効な全レイヤーを B_Cu -> Drill -> Edge_Cuts の順で1つのGコードに結合する
+    pub fn build_combined_gcode_lines(
+        &self,
+        pause_between_layers: bool,
+    ) -> Result<(Vec<String>, Vec<&'static str>), String> {
+        let mut sections: Vec<(&'static str, &LayerConfig, Vec<String>)> = Vec::new();
+
+        let make_gen = |cfg: &LayerConfig| {
+            GCodeGenerator::new(GCodeSettings {
+                feed_rate: cfg.feed_rate,
+                rapid_feed_rate: cfg.rapid_feed_rate,
+                plunge_feed_rate: cfg.plunge_feed_rate,
+                travel_z: cfg.travel_z,
+                safe_z: cfg.safe_z,
+                cut_z: cfg.cut_depth,
+                pass_depth: cfg.pass_depth,
+                spindle_speed: cfg.spindle_speed,
+            })
+        };
+
+        // 1. B_Cu（パターン切削）
+        if self.config.b_cu.enabled && !self.b_cu_toolpaths.is_empty() {
+            let gen = make_gen(&self.config.b_cu);
+            let body = gen.generate_paths_body(&self.b_cu_toolpaths, 0.005, "B_Cu isolation");
+            if !body.is_empty() {
+                sections.push(("B_Cu", &self.config.b_cu, body));
+            }
+        }
+
+        // 2. Drill（穴あけ・長穴・くり抜き）
+        if self.config.drill.enabled {
+            if let Some(ref d) = self.drill_data {
+                let gen = make_gen(&self.config.drill);
+                let body = if self.config.drill.mill_holes {
+                    gen.generate_drill_and_mill_body(
+                        &self.drill_plunge_holes,
+                        &d.slots,
+                        &self.drill_mill_toolpaths,
+                    )
+                } else {
+                    gen.generate_drill_and_mill_body(&self.drill_ordered_holes, &d.slots, &[])
+                };
+                if !body.is_empty() {
+                    sections.push(("Drill", &self.config.drill, body));
+                }
+            }
+        }
+
+        // 3. Edge_Cuts（外形カット）
+        if self.config.edge_cuts.enabled && !self.edge_toolpaths.is_empty() {
+            let gen = make_gen(&self.config.edge_cuts);
+            let body = gen.generate_paths_body(&self.edge_toolpaths, 0.005, "Edge_Cuts outline");
+            if !body.is_empty() {
+                sections.push(("Edge_Cuts", &self.config.edge_cuts, body));
+            }
+        }
+
+        if sections.is_empty() {
+            return Err("結合できる有効なレイヤーのツールパスがありません。先にファイルを読み込んでください。".to_string());
+        }
+
+        let layer_names: Vec<&'static str> = sections.iter().map(|(n, _, _)| *n).collect();
+        let max_safe_z = sections
+            .iter()
+            .map(|(_, cfg, _)| cfg.safe_z)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let first_spindle = sections[0].1.spindle_speed;
+
+        let mut lines = vec![
+            format!("(AltairCAM Combined G-Code: {})", layer_names.join(" -> ")),
+            "G21 (Metric units)".to_string(),
+            "G90 (Absolute positioning)".to_string(),
+            format!("M3 S{} (Start spindle)", first_spindle),
+            format!("G0 Z{:.3} (Move to safe height)", max_safe_z),
+            String::new(),
+        ];
+
+        let mut current_spindle = first_spindle;
+        for (idx, (name, cfg, body)) in sections.into_iter().enumerate() {
+            if idx > 0 {
+                lines.push(String::new());
+                lines.push(format!("G0 Z{:.3} (Move to safe height)", max_safe_z));
+                if pause_between_layers {
+                    lines.push("M5 (Stop spindle for pause)".to_string());
+                    lines.push(format!("M0 (Pause before {})", name));
+                    lines.push(format!("M3 S{} (Restart spindle)", cfg.spindle_speed));
+                    current_spindle = cfg.spindle_speed;
+                } else if cfg.spindle_speed != current_spindle {
+                    lines.push(format!("M3 S{} (Adjust spindle speed)", cfg.spindle_speed));
+                    current_spindle = cfg.spindle_speed;
+                }
+            }
+            lines.push(format!("(=== {} ===)", name));
+            lines.extend(body);
+        }
+
+        lines.push(String::new());
+        lines.push(format!("G0 Z{:.3} (Move to safe height)", max_safe_z));
+        lines.push("M5 (Stop spindle)".to_string());
+        lines.push("M2 (End program)".to_string());
+        lines.push(String::new());
+
+        Ok((lines, layer_names))
+    }
+
     pub fn build_gcode_lines(&self, layer: &str) -> Result<Vec<String>, String> {
         let normalized = layer.to_ascii_lowercase();
+        if matches!(normalized.as_str(), "combined" | "all") {
+            return self
+                .build_combined_gcode_lines(self.config.combined_pause_between_layers)
+                .map(|(lines, _)| lines);
+        }
         let cfg = match normalized.as_str() {
             "b_cu" | "bcu" => &self.config.b_cu,
             "edge_cuts" | "edge" => &self.config.edge_cuts,
             "drill" => &self.config.drill,
-            _ => return Err(format!("未知のレイヤー名です: {} (b_cu / edge_cuts / drill)", layer)),
+            _ => return Err(format!("未知のレイヤー名です: {} (b_cu / edge_cuts / drill / combined)", layer)),
         };
 
         let settings = GCodeSettings {
@@ -1141,5 +1251,40 @@ mod tests {
         assert_eq!(drill.holes.len(), 3);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_build_combined_gcode_order_and_single_footer() {
+        let mut engine = CamEngine::new(AppProjectConfig::default());
+        engine.b_cu_toolpaths = vec![vec![
+            crate::core::geometry::Point2::new(0.0, 0.0),
+            crate::core::geometry::Point2::new(10.0, 0.0),
+        ]];
+        engine.edge_toolpaths = vec![vec![
+            crate::core::geometry::Point2::new(0.0, 0.0),
+            crate::core::geometry::Point2::new(10.0, 10.0),
+        ]];
+        let mut drill = DrillData::new();
+        drill.holes.push(DrillHole {
+            position: crate::core::geometry::Point2::new(5.0, 5.0),
+            diameter: 0.8,
+        });
+        engine.drill_data = Some(drill.clone());
+        engine.drill_ordered_holes = drill.holes.clone();
+        engine.drill_plunge_holes = drill.holes.clone();
+
+        let (lines, layers) = engine.build_combined_gcode_lines(false).unwrap();
+        assert_eq!(layers, vec!["B_Cu", "Drill", "Edge_Cuts"]);
+        let text = lines.join("\n");
+        let pos_b = text.find("(=== B_Cu ===)").unwrap();
+        let pos_d = text.find("(=== Drill ===)").unwrap();
+        let pos_e = text.find("(=== Edge_Cuts ===)").unwrap();
+        assert!(pos_b < pos_d && pos_d < pos_e);
+        assert_eq!(lines.iter().filter(|l| l.starts_with("M2")).count(), 1);
+        assert_eq!(lines.iter().filter(|l| l.starts_with("M5")).count(), 1);
+        assert_eq!(lines.iter().filter(|l| l.starts_with("M0")).count(), 0);
+
+        let (paused, _) = engine.build_combined_gcode_lines(true).unwrap();
+        assert_eq!(paused.iter().filter(|l| l.starts_with("M0")).count(), 2);
     }
 }

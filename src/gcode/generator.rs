@@ -201,10 +201,22 @@ impl GCodeGenerator {
         }
     }
 
+    /// 連続ツールパスから本体Gコードのみを生成（結合出力用）
+    pub fn generate_paths_body(
+        &self,
+        paths: &[Toolpath],
+        connect_tolerance: f64,
+        label_prefix: &str,
+    ) -> Vec<String> {
+        let mut lines = Vec::new();
+        self.append_paths_gcode(&mut lines, paths, connect_tolerance, label_prefix);
+        lines
+    }
+
     /// 連続ツールパスからGコードを生成（マルチパスZステップダウン対応）
     pub fn generate_paths_gcode(&self, paths: &[Toolpath], connect_tolerance: f64) -> Vec<String> {
         let mut lines = self.generate_header();
-        self.append_paths_gcode(&mut lines, paths, connect_tolerance, "Cutting paths");
+        lines.extend(self.generate_paths_body(paths, connect_tolerance, "Cutting paths"));
         lines.extend(self.generate_footer());
         lines
     }
@@ -214,14 +226,14 @@ impl GCodeGenerator {
         self.generate_drill_and_mill_gcode(holes, slots, &[])
     }
 
-    /// ドリル穴・長穴・エンドミルくり抜き (MillHoles) をまとめてGコード生成する
-    pub fn generate_drill_and_mill_gcode(
+    /// ドリル穴・長穴・エンドミルくり抜き (MillHoles) の本体Gコードのみを生成（結合出力用）
+    pub fn generate_drill_and_mill_body(
         &self,
         holes: &[DrillHole],
         slots: &[DrillSlot],
         mill_paths: &[Toolpath],
     ) -> Vec<String> {
-        let mut lines = self.generate_header();
+        let mut lines = Vec::new();
         let z_levels = self.z_passes();
 
         if !holes.is_empty() {
@@ -305,6 +317,18 @@ impl GCodeGenerator {
             self.append_paths_gcode(&mut lines, mill_paths, 0.005, "Mill holes");
         }
 
+        lines
+    }
+
+    /// ドリル穴・長穴・エンドミルくり抜き (MillHoles) をまとめてGコード生成する
+    pub fn generate_drill_and_mill_gcode(
+        &self,
+        holes: &[DrillHole],
+        slots: &[DrillSlot],
+        mill_paths: &[Toolpath],
+    ) -> Vec<String> {
+        let mut lines = self.generate_header();
+        lines.extend(self.generate_drill_and_mill_body(holes, slots, mill_paths));
         lines.extend(self.generate_footer());
         lines
     }
