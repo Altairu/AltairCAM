@@ -1,60 +1,6 @@
 // AltairCAM 公式サイト スクリプト
 
 (() => {
-  const THEME_STORAGE_KEY = "color-scheme";
-
-  const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
-  const darkMedia = window.matchMedia("(prefers-color-scheme: dark)");
-
-  // 現在の描画テーマを取得する
-  function getRenderedScheme() {
-    try {
-      const saved = localStorage.getItem(THEME_STORAGE_KEY);
-      if (saved === "light" || saved === "dark") {
-        return saved;
-      }
-    } catch {
-      // localStorage が使えない環境では OS 設定にフォールバックする
-    }
-    return darkMedia.matches ? "dark" : "light";
-  }
-
-  // meta 要素にカラースキームを反映する
-  function applySchemeMeta(value) {
-    if (colorSchemeMeta) {
-      colorSchemeMeta.content = value === "light" || value === "dark" ? value : "light dark";
-    }
-  }
-
-  // 2状態テーマ切替ボタンの初期化
-  document.querySelectorAll("[data-theme-toggle]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const current = getRenderedScheme();
-      const target = current === "dark" ? "light" : "dark";
-      const system = darkMedia.matches ? "dark" : "light";
-
-      try {
-        if (target === system) {
-          // OS 設定と一致したら保存値を削除して追従状態に戻す
-          localStorage.removeItem(THEME_STORAGE_KEY);
-          applySchemeMeta("light dark");
-        } else {
-          localStorage.setItem(THEME_STORAGE_KEY, target);
-          applySchemeMeta(target);
-        }
-      } catch {
-        applySchemeMeta(target === system ? "light dark" : target);
-      }
-    });
-  });
-
-  // 別タブでのテーマ変更を同期する
-  window.addEventListener("storage", (event) => {
-    if (event.key === THEME_STORAGE_KEY) {
-      applySchemeMeta(event.newValue ?? "light dark");
-    }
-  });
-
   // モバイルナビゲーション開閉
   const menuToggle = document.querySelector("[data-menu-toggle]");
   const mobileMenu = document.getElementById("mobile-menu");
