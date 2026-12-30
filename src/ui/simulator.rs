@@ -179,8 +179,8 @@ impl SimulatorState {
     }
 
     pub fn ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        // コントロールバー
-        ui.horizontal(|ui| {
+        // コントロールバー（狭いウィンドウや長い対象名でもボタンが重ならないよう折り返し対応の2段構成）
+        ui.horizontal_wrapped(|ui| {
             let src = if self.source_label == "未読込" || self.source_label.is_empty() {
                 t("未読込", "Not loaded")
             } else {
@@ -214,6 +214,16 @@ impl SimulatorState {
             }
 
             ui.separator();
+            ui.selectable_value(&mut self.view_mode, SimViewMode::View2D, "2D");
+            ui.selectable_value(&mut self.view_mode, SimViewMode::View3D, "3D");
+
+            ui.separator();
+            if ui.button(t("Gコードファイルを開く...", "Open G-Code File...")).clicked() {
+                let _ = self.load_from_file();
+            }
+        });
+
+        ui.horizontal_wrapped(|ui| {
             ui.label(t("速度:", "Speed:"));
             ui.add(egui::Slider::new(&mut self.speed_steps_per_sec, 5.0..=500.0).logarithmic(true));
             ui.checkbox(&mut self.show_rapid, t("早送り線を表示", "Show Rapid Moves"));
@@ -222,20 +232,10 @@ impl SimulatorState {
                     "ツール直径に応じた実際の切削幅で軌跡を表示します",
                     "Displays toolpaths with the actual cutting width based on tool diameter",
                 ));
-
-            ui.separator();
-            ui.selectable_value(&mut self.view_mode, SimViewMode::View2D, "2D");
-            ui.selectable_value(&mut self.view_mode, SimViewMode::View3D, "3D");
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(t("Gコードファイルを開く...", "Open G-Code File...")).clicked() {
-                    let _ = self.load_from_file();
-                }
-            });
         });
 
         if self.view_mode == SimViewMode::View3D {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(t("Z強調:", "Z Scale:"));
                 ui.add(egui::Slider::new(&mut self.z_scale, 1.0..=15.0).fixed_decimals(1));
                 ui.separator();
