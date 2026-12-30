@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- 角丸スクエアベース（外側は透過） -->
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="6"/>
+
+  <!-- R2: 精密アイソレーションと中央ビア -->
+  <g transform="translate(256, 256) scale(0.88) translate(-256, -252)">
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <!-- 外側ブルートレース（Aの外輪郭） -->
+      <path d="M 112 426 L 220 182" stroke="#0284C7" stroke-width="32"/>
+      <path d="M 292 182 L 400 426" stroke="#0284C7" stroke-width="32"/>
+
+      <!-- 内側ティールトレース（並列アイソレーション＋水平クロスバー） -->
+      <path d="M 174 418 L 246 254 Q 256 232 266 254 L 338 418" stroke="#14B8A6" stroke-width="24"/>
+      <path d="M 206 346 L 306 346" stroke="#14B8A6" stroke-width="24"/>
+    </g>
+
+    <!-- ビアパッド（左右対称のエンドパッド＋中央ノード） -->
+    <circle cx="112" cy="426" r="24" fill="#0284C7"/>
+    <circle cx="112" cy="426" r="10" fill="#F8FAFC"/>
+    <circle cx="400" cy="426" r="24" fill="#0284C7"/>
+    <circle cx="400" cy="426" r="10" fill="#F8FAFC"/>
+    <circle cx="256" cy="346" r="15" fill="#F8FAFC"/>
+    <circle cx="256" cy="346" r="8" fill="#14B8A6"/>
+
+    <!-- 本格エンドミル（V字ギャップに収まる） -->
+    <g transform="translate(256, 174) rotate(20)">
+      <path d="M -22 -136 L 22 -136 L 22 -86 L 17 -74 L 18 -8 L 0 24 L -18 -8 L -17 -74 L -22 -86 Z"
+            fill="#F8FAFC" stroke="#F8FAFC" stroke-width="18" stroke-linejoin="round"/>
+      <rect x="-19" y="-132" width="38" height="44" rx="4" fill="#0284C7"/>
+      <path d="M -19 -88 L 19 -88 L 16 -74 L -16 -74 Z" fill="#0284C7"/>
+      <path d="M -18 -74 L 18 -74 L 18 -8 L 0 20 L -18 -8 Z" fill="#0284C7"/>
+      <line x1="-19" y1="-88" x2="19" y2="-88" stroke="#F8FAFC" stroke-width="3.5"/>
+      <path d="M -19 -64 C -6 -56 6 -46 19 -36 L 19 -24 C 6 -34 -6 -44 -19 -52 Z" fill="#F8FAFC"/>
+      <path d="M -19 -32 C -6 -24 6 -14 19 -4 L 19 6 C 6 -4 -6 -12 -19 -20 Z" fill="#F8FAFC"/>
+      <path d="M -11 -6 L 0 14 L 8 -2" fill="none" stroke="#F8FAFC" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>
