@@ -19,6 +19,21 @@ impl Default for ThemeMode {
     }
 }
 
+/// アプリ内アイコンの表示スタイル
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AppIconMode {
+    /// 標準（幾何学シンボルロゴ）
+    Standard,
+    /// キャラクター（カエルマスコット）
+    Character,
+}
+
+impl Default for AppIconMode {
+    fn default() -> Self {
+        Self::Standard
+    }
+}
+
 /// HTTP 通信時のプロキシ設定モード
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProxyMode {
@@ -440,6 +455,8 @@ pub struct AppProjectConfig {
     pub proxy: ProxyConfig,
     #[serde(default)]
     pub language: Language,
+    #[serde(default)]
+    pub icon_mode: AppIconMode,
 }
 
 impl Default for AppProjectConfig {
@@ -454,6 +471,7 @@ impl Default for AppProjectConfig {
             theme: ThemeMode::default(),
             proxy: ProxyConfig::default(),
             language: Language::default(),
+            icon_mode: AppIconMode::default(),
         }
     }
 }

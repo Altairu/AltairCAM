@@ -44,18 +44,6 @@ fn setup_japanese_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-/// 埋め込みアイコンを読み込む
-fn load_app_icon() -> Option<egui::IconData> {
-    let bytes = include_bytes!("../AltairCAM.ico");
-    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
-    let (width, height) = img.dimensions();
-    Some(egui::IconData {
-        rgba: img.into_raw(),
-        width,
-        height,
-    })
-}
-
 fn main() -> eframe::Result<()> {
     // 前回の自動更新で残った古いバイナリを削除
     updater::cleanup_old_executable();
@@ -65,7 +53,11 @@ fn main() -> eframe::Result<()> {
         .with_min_inner_size([960.0, 600.0])
         .with_title("AltairCAM");
 
-    if let Some(icon) = load_app_icon() {
+    let initial_icon_mode = config::AppProjectConfig::default_config_path()
+        .and_then(|p| config::AppProjectConfig::load_from_file(p).ok())
+        .map(|c| c.icon_mode)
+        .unwrap_or_default();
+    if let Some(icon) = ui::load_window_icon(initial_icon_mode) {
         viewport = viewport.with_icon(Arc::new(icon));
     }
 

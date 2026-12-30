@@ -4,6 +4,8 @@ use std::time::Instant;
 
 use eframe::egui;
 
+use crate::config::AppIconMode;
+
 /// 表示時間（秒）
 const DISPLAY_DURATION_SECS: f32 = 1.5;
 /// フェードアウト時間（秒）
@@ -29,9 +31,16 @@ impl SplashState {
     }
 
     /// 埋め込みアイコン画像をテクスチャとして読み込む
-    fn ensure_icon_texture(&mut self, ctx: &egui::Context) -> Option<&egui::TextureHandle> {
+    fn ensure_icon_texture(
+        &mut self,
+        ctx: &egui::Context,
+        icon_mode: AppIconMode,
+    ) -> Option<&egui::TextureHandle> {
         if self.icon_texture.is_none() {
-            let bytes = include_bytes!("../../AltairCAM.png");
+            let bytes: &[u8] = match icon_mode {
+                AppIconMode::Standard => include_bytes!("../../AltairCAM.png"),
+                AppIconMode::Character => include_bytes!("../../docs/assets/media/mascot.png"),
+            };
             if let Ok(img) = image::load_from_memory(bytes) {
                 let rgba = img.to_rgba8();
                 let size = [rgba.width() as usize, rgba.height() as usize];
@@ -48,7 +57,7 @@ impl SplashState {
     }
 
     /// メインウィンドウ上に起動画面を重ねて描画する
-    pub fn show(&mut self, ctx: &egui::Context) {
+    pub fn show(&mut self, ctx: &egui::Context, icon_mode: AppIconMode) {
         if self.dismissed {
             return;
         }
@@ -83,7 +92,7 @@ impl SplashState {
         // アニメーション中は継続的に再描画を要求する
         ctx.request_repaint();
 
-        self.ensure_icon_texture(ctx);
+        self.ensure_icon_texture(ctx, icon_mode);
         let screen_rect = ctx.content_rect();
 
         egui::Area::new(self.area_id)

@@ -9,7 +9,8 @@ use altair_cam::ai::AiAction;
 use altair_cam::engine::CamEngine;
 use altair_cam::i18n::{is_en, set_language, t};
 use crate::config::{
-    AppProjectConfig, EdgeCutMode, EdgeGapMode, Language, LayerConfig, ThemeMode, ToolPreset,
+    AppIconMode, AppProjectConfig, EdgeCutMode, EdgeGapMode, Language, LayerConfig, ThemeMode,
+    ToolPreset,
 };
 use crate::core::geometry::Point2;
 use crate::core::mirror::MirrorAxis;
@@ -394,6 +395,7 @@ impl eframe::App for AltairCamApp {
                                     self.engine.config = cfg;
                                     set_language(self.engine.config.language);
                                     crate::ui::apply_theme(&ctx, self.engine.config.theme);
+                                    crate::ui::apply_window_icon(&ctx, self.engine.config.icon_mode);
                                     altair_cam::http_client::set_global_proxy_config(
                                         self.engine.config.proxy.clone(),
                                     );
@@ -461,6 +463,30 @@ impl eframe::App for AltairCamApp {
                         if lang_changed {
                             self.engine.config.language = lang;
                             set_language(lang);
+                            self.save_default_config();
+                            ui.close();
+                        }
+                    });
+                    ui.menu_button(t("アイコン", "App Icon"), |ui| {
+                        let mut icon_mode = self.engine.config.icon_mode;
+                        let mut icon_changed = false;
+                        icon_changed |= ui
+                            .radio_value(
+                                &mut icon_mode,
+                                AppIconMode::Standard,
+                                t("標準", "Standard"),
+                            )
+                            .changed();
+                        icon_changed |= ui
+                            .radio_value(
+                                &mut icon_mode,
+                                AppIconMode::Character,
+                                t("キャラクター", "Character"),
+                            )
+                            .changed();
+                        if icon_changed {
+                            self.engine.config.icon_mode = icon_mode;
+                            crate::ui::apply_window_icon(&ctx, icon_mode);
                             self.save_default_config();
                             ui.close();
                         }
@@ -825,7 +851,7 @@ impl eframe::App for AltairCamApp {
         self.render_dialogs(&ctx);
 
         // 起動画面オーバーレイ
-        self.splash.show(&ctx);
+        self.splash.show(&ctx, self.engine.config.icon_mode);
     }
 
     fn on_exit(&mut self) {
