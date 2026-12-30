@@ -51,3 +51,63 @@ pub fn apply_window_icon(ctx: &egui::Context, mode: AppIconMode) {
         ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(Arc::new(icon))));
     }
 }
+
+/// デスクトップに AltairCAM のショートカットを作成する
+pub fn create_desktop_shortcut() -> Result<std::path::PathBuf, String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+        let exe_path = std::env::current_exe()
+            .map_err(|e| format!("実行ファイルパスの取得に失敗しました: {}", e))?;
+        let work_dir = exe_path
+            .parent()
+            .ok_or_else(|| "実行ディレクトリの取得に失敗しました".to_string())?;
+
+        let target_escaped = exe_path.to_string_lossy().replace('\'', "''");
+        let work_dir_escaped = work_dir.to_string_lossy().replace('\'', "''");
+        let ps_script = format!(
+            "$desktop = [Environment]::GetFolderPath('Desktop'); \
+             $lnk = Join-Path $desktop 'AltairCAM.lnk'; \
+             $shell = New-Object -ComObject WScript.Shell; \
+             $sc = $shell.CreateShortcut($lnk); \
+             $sc.TargetPath = '{target}'; \
+             $sc.WorkingDirectory = '{work_dir}'; \
+             $sc.IconLocation = '{target},0'; \
+             $sc.Description = 'AltairCAM - PCB CNC CAM Software'; \
+             $sc.Save(); \
+             Write-Output $lnk",
+            target = target_escaped,
+            work_dir = work_dir_escaped
+        );
+
+        let output = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &ps_script,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("PowerShell の起動に失敗しました: {}", e))?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(format!("ショートカットの作成に失敗しました: {}", stderr));
+        }
+
+        let created = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if created.is_empty() {
+            return Err("ショートカットの保存先を取得できませんでした".to_string());
+        }
+        Ok(std::path::PathBuf::from(created))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("デスクトップショートカットの作成は Windows のみ対応しています".to_string())
+    }
+}

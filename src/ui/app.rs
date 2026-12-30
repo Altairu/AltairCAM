@@ -6,7 +6,7 @@ use std::thread;
 use eframe::egui;
 
 use altair_cam::ai::AiAction;
-use altair_cam::engine::CamEngine;
+use altair_cam::engine::{detect_files_from_paths, detect_files_in_folder, CamEngine};
 use altair_cam::i18n::{is_en, set_language, t};
 use crate::config::{
     AppIconMode, AppProjectConfig, EdgeCutMode, EdgeGapMode, Language, LayerConfig, ThemeMode,
@@ -21,7 +21,7 @@ use crate::ui::preview_2d::{Preview2DParams, Preview2DState};
 use crate::ui::preview_3d::Preview3DState;
 use crate::ui::simulator::SimulatorState;
 use crate::ui::splash::SplashState;
-use crate::updater::{self, UpdateInfo};
+use crate::updater::{self, format_bytes, UpdateInfo, UpdateProgress, UpdateStage};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LayerTab {
@@ -49,6 +49,7 @@ enum ViewTab {
 
 enum UpdateMessage {
     Checked(Result<Option<UpdateInfo>, String>, bool), // (結果, 手動チェックか)
+    InstallProgress(UpdateProgress),
     InstallFailed(String),
 }
 
@@ -71,6 +72,7 @@ pub struct AltairCamApp {
     chat_panel: ChatPanelState,
     update_dialog: Option<UpdateInfo>,
     update_status_text: Option<String>,
+    update_progress: Option<UpdateProgress>,
     update_rx: Option<Receiver<UpdateMessage>>,
     updating_in_progress: bool,
     splash: SplashState,
@@ -102,6 +104,7 @@ impl AltairCamApp {
             chat_panel: ChatPanelState::default(),
             update_dialog: None,
             update_status_text: None,
+            update_progress: None,
             update_rx: None,
             updating_in_progress: false,
             splash: SplashState::new(),
@@ -162,20 +165,40 @@ impl AltairCamApp {
         });
     }
 
-    fn start_update_install(&mut self, url: String, ctx: egui::Context) {
+    fn start_update_install(&mut self, url: String, expected_size: u64, ctx: egui::Context) {
         if self.updating_in_progress {
             return;
         }
         self.updating_in_progress = true;
+        self.update_progress = Some(UpdateProgress {
+            stage: UpdateStage::Connecting,
+            downloaded_bytes: 0,
+            total_bytes: if expected_size > 0 {
+                Some(expected_size)
+            } else {
+                None
+            },
+            speed_bytes_per_sec: 0.0,
+        });
         self.update_status_text = Some(
-            t("更新ファイルをダウンロード中...", "Downloading update...").to_string(),
+            t("サーバーへ接続中...", "Connecting to server...").to_string(),
         );
         let (tx, rx) = mpsc::channel();
         self.update_rx = Some(rx);
+        let tx_err = tx.clone();
+        let ctx_err = ctx.clone();
         thread::spawn(move || {
-            if let Err(e) = updater::download_and_install_update(&url) {
-                let _ = tx.send(UpdateMessage::InstallFailed(e));
-                ctx.request_repaint();
+            let res = updater::download_and_install_update_with_progress(
+                &url,
+                expected_size,
+                move |progress| {
+                    let _ = tx.send(UpdateMessage::InstallProgress(progress));
+                    ctx.request_repaint();
+                },
+            );
+            if let Err(e) = res {
+                let _ = tx_err.send(UpdateMessage::InstallFailed(e));
+                ctx_err.request_repaint();
             }
         });
     }
@@ -234,8 +257,63 @@ impl AltairCamApp {
                         self.update_status_text = None;
                     }
                 }
+                UpdateMessage::InstallProgress(progress) => {
+                    self.update_status_text = Some(match progress.stage {
+                        UpdateStage::Connecting => {
+                            t("サーバーへ接続中...", "Connecting to server...").to_string()
+                        }
+                        UpdateStage::Downloading => match progress.total_bytes {
+                            Some(total) if total > 0 => {
+                                let pct = (progress.downloaded_bytes as f64 / total as f64 * 100.0)
+                                    .clamp(0.0, 100.0);
+                                if is_en() {
+                                    format!(
+                                        "Downloading update... {:.0}% ({} / {})",
+                                        pct,
+                                        format_bytes(progress.downloaded_bytes),
+                                        format_bytes(total)
+                                    )
+                                } else {
+                                    format!(
+                                        "ダウンロード中... {:.0}% ({} / {})",
+                                        pct,
+                                        format_bytes(progress.downloaded_bytes),
+                                        format_bytes(total)
+                                    )
+                                }
+                            }
+                            _ => {
+                                if is_en() {
+                                    format!(
+                                        "Downloading update... ({})",
+                                        format_bytes(progress.downloaded_bytes)
+                                    )
+                                } else {
+                                    format!(
+                                        "ダウンロード中... ({})",
+                                        format_bytes(progress.downloaded_bytes)
+                                    )
+                                }
+                            }
+                        },
+                        UpdateStage::Verifying => {
+                            t("ファイルを検証中...", "Verifying file...").to_string()
+                        }
+                        UpdateStage::Replacing => {
+                            t("実行ファイルを差し替え中...", "Replacing executable...").to_string()
+                        }
+                        UpdateStage::InstallingCli => {
+                            t("CLI ツールを更新中...", "Updating CLI companion...").to_string()
+                        }
+                        UpdateStage::Restarting => {
+                            t("再起動しています...", "Restarting...").to_string()
+                        }
+                    });
+                    self.update_progress = Some(progress);
+                }
                 UpdateMessage::InstallFailed(e) => {
                     self.updating_in_progress = false;
+                    self.update_progress = None;
                     self.update_status_text = Some(if is_en() {
                         format!("Update error: {}", e)
                     } else {
@@ -261,6 +339,55 @@ impl AltairCamApp {
         }
         self.preview_2d.needs_fit = true;
         self.save_default_config();
+    }
+
+    fn load_from_folder(&mut self) {
+        let Some(folder) = rfd::FileDialog::new().pick_folder() else {
+            return;
+        };
+        match detect_files_in_folder(&folder) {
+            Ok(detected) => {
+                if detected.is_empty() {
+                    self.log(if is_en() {
+                        format!(
+                            "No Gerber/Drill files detected in {}",
+                            folder.display()
+                        )
+                    } else {
+                        format!(
+                            "フォルダ内にガーバー / ドリルファイルが見つかりませんでした: {}",
+                            folder.display()
+                        )
+                    });
+                    return;
+                }
+                let assign_logs = self.engine.apply_detected_files(&detected);
+                for msg in assign_logs {
+                    self.log(msg);
+                }
+                self.load_all_files();
+            }
+            Err(e) => self.log(e),
+        }
+    }
+
+    fn load_from_dropped_paths(&mut self, paths: Vec<std::path::PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        let detected = detect_files_from_paths(&paths);
+        if detected.is_empty() {
+            self.log(t(
+                "ドロップされた項目からガーバー / ドリルファイルを判別できませんでした",
+                "Could not detect Gerber/Drill files from dropped items",
+            ));
+            return;
+        }
+        let assign_logs = self.engine.apply_detected_files(&detected);
+        for msg in assign_logs {
+            self.log(msg);
+        }
+        self.load_all_files();
     }
 
     fn shift_origin_to_zero(&mut self) {
@@ -492,6 +619,27 @@ impl eframe::App for AltairCamApp {
                         }
                     });
                     if ui
+                        .button(t("デスクトップにショートカットを作成", "Create Desktop Shortcut"))
+                        .clicked()
+                    {
+                        match crate::ui::create_desktop_shortcut() {
+                            Ok(path) => {
+                                let msg = if is_en() {
+                                    format!("Created desktop shortcut: {}", path.display())
+                                } else {
+                                    format!("デスクトップにショートカットを作成しました: {}", path.display())
+                                };
+                                self.update_status_text = Some(msg.clone());
+                                self.log(msg);
+                            }
+                            Err(e) => {
+                                self.update_status_text = Some(e.clone());
+                                self.log(e);
+                            }
+                        }
+                        ui.close();
+                    }
+                    if ui
                         .button(t("プロキシ設定...", "Proxy Settings..."))
                         .clicked()
                     {
@@ -572,9 +720,14 @@ impl eframe::App for AltairCamApp {
                 // グローバル操作バー
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
+                    if ui.button(t("フォルダ一括読込...", "Load Folder...")).clicked() {
+                        self.load_from_folder();
+                    }
                     if ui.button(t("すべて読み込み", "Load All")).clicked() {
                         self.load_all_files();
                     }
+                });
+                ui.horizontal(|ui| {
                     if ui.button(t("パス再生成", "Regenerate")).clicked() {
                         self.regenerate_all_toolpaths();
                     }
@@ -849,6 +1002,48 @@ impl eframe::App for AltairCamApp {
 
         // ダイアログ群
         self.render_dialogs(&ctx);
+
+        // ファイル / フォルダのドラッグ＆ドロップ読み込み
+        let dropped_paths: Vec<std::path::PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .collect()
+        });
+        if !dropped_paths.is_empty() {
+            self.load_from_dropped_paths(dropped_paths);
+        }
+
+        // ドラッグホバー中の案内オーバーレイ
+        let is_hovering_files = ctx.input(|i| !i.raw.hovered_files.is_empty());
+        if is_hovering_files {
+            let rect = ctx.content_rect();
+            egui::Area::new(egui::Id::unique("altaircam_drop_overlay"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(rect.min)
+                .interactable(false)
+                .show(&ctx, |ui| {
+                    ui.set_min_size(rect.size());
+                    ui.set_max_size(rect.size());
+                    ui.painter().rect_filled(
+                        rect,
+                        0.0,
+                        egui::Color32::from_rgba_unmultiplied(2, 132, 199, 70),
+                    );
+                    ui.centered_and_justified(|ui| {
+                        ui.label(
+                            egui::RichText::new(t(
+                                "フォルダまたはガーバー / ドリルファイルをドロップして読み込み",
+                                "Drop folder or Gerber / Drill files to load",
+                            ))
+                            .size(22.0)
+                            .strong()
+                            .color(egui::Color32::WHITE),
+                        );
+                    });
+                });
+        }
 
         // 起動画面オーバーレイ
         self.splash.show(&ctx, self.engine.config.icon_mode);
@@ -1147,25 +1342,86 @@ impl AltairCamApp {
             ))
             .changed();
 
-        ui.horizontal(|ui| {
-            ui.label(t("ファイル:", "File:"))
-                .on_hover_text(t(
-                    "読み込むガーバー (.gbr 等) またはドリル (.drl 等) ファイルのパスです。",
-                    "Path to the Gerber (.gbr, etc.) or Drill (.drl, etc.) file to load.",
+        if tab == LayerTab::Drill {
+            ui.horizontal(|ui| {
+                ui.label(t("ファイル:", "Files:"))
+                    .on_hover_text(t(
+                        "PTH / NPTH など複数の Excellon ドリルファイル (.drl 等) をまとめて選択できます。",
+                        "You can select multiple Excellon drill files (.drl, etc.) such as PTH and NPTH.",
+                    ));
+                if ui.button(t("選択 (複数可)...", "Select Files...")).clicked() {
+                    if let Some(paths) = rfd::FileDialog::new()
+                        .add_filter("Drill File", extensions)
+                        .pick_files()
+                    {
+                        let list = paths
+                            .into_iter()
+                            .map(|p| p.display().to_string())
+                            .collect();
+                        cfg.set_filepaths(list);
+                        changed = true;
+                    }
+                }
+                if ui.button(t("追加...", "Add...")).clicked() {
+                    if let Some(paths) = rfd::FileDialog::new()
+                        .add_filter("Drill File", extensions)
+                        .pick_files()
+                    {
+                        let list = paths
+                            .into_iter()
+                            .map(|p| p.display().to_string())
+                            .collect();
+                        cfg.add_filepaths(list);
+                        changed = true;
+                    }
+                }
+            });
+            let all_paths = cfg.all_filepaths();
+            if all_paths.is_empty() {
+                ui.small(t(
+                    "未選択（PTH / NPTH を複数選択可能）",
+                    "None selected (multiple PTH / NPTH files supported)",
                 ));
-            changed |= ui
-                .add(egui::TextEdit::singleline(&mut cfg.filepath).desired_width(180.0))
-                .changed();
-            if ui.button(t("参照...", "Browse...")).clicked() {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("PCB File", extensions)
-                    .pick_file()
-                {
-                    cfg.filepath = path.display().to_string();
+            } else {
+                let mut remove_idx: Option<usize> = None;
+                for (idx, p) in all_paths.iter().enumerate() {
+                    let display_name = std::path::Path::new(p)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(p.as_str());
+                    ui.horizontal(|ui| {
+                        ui.small(display_name).on_hover_text(p.as_str());
+                        if ui.small_button("x").clicked() {
+                            remove_idx = Some(idx);
+                        }
+                    });
+                }
+                if let Some(idx) = remove_idx {
+                    cfg.remove_filepath_at(idx);
                     changed = true;
                 }
             }
-        });
+        } else {
+            ui.horizontal(|ui| {
+                ui.label(t("ファイル:", "File:"))
+                    .on_hover_text(t(
+                        "読み込むガーバー (.gbr 等) またはドリル (.drl 等) ファイルのパスです。",
+                        "Path to the Gerber (.gbr, etc.) or Drill (.drl, etc.) file to load.",
+                    ));
+                changed |= ui
+                    .add(egui::TextEdit::singleline(&mut cfg.filepath).desired_width(180.0))
+                    .changed();
+                if ui.button(t("参照...", "Browse...")).clicked() {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("PCB File", extensions)
+                        .pick_file()
+                    {
+                        cfg.filepath = path.display().to_string();
+                        changed = true;
+                    }
+                }
+            });
+        }
 
         ui.horizontal(|ui| {
             ui.label(t("反転:", "Mirror:"))
@@ -1509,7 +1765,7 @@ impl AltairCamApp {
     }
 
     fn render_dialogs(&mut self, ctx: &egui::Context) {
-        let mut install_url: Option<String> = None;
+        let mut install_req: Option<(String, u64)> = None;
         dialogs::render_all_dialogs(
             ctx,
             &mut self.dialogs,
@@ -1517,13 +1773,14 @@ impl AltairCamApp {
             &self.logs,
             &mut self.update_dialog,
             &self.update_status_text,
+            self.update_progress.as_ref(),
             self.updating_in_progress,
-            &mut |url| {
-                install_url = Some(url);
+            &mut |url, asset_size| {
+                install_req = Some((url, asset_size));
             },
         );
-        if let Some(url) = install_url {
-            self.start_update_install(url, ctx.clone());
+        if let Some((url, asset_size)) = install_req {
+            self.start_update_install(url, asset_size, ctx.clone());
         }
     }
 }

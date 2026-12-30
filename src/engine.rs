@@ -1,5 +1,9 @@
 //! GUIに依存しないヘッドレスCAM操作エンジン
 
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
 use serde::Serialize;
 use serde_json::Value;
 
@@ -96,6 +100,177 @@ pub struct GCodeOutputSummary {
     pub line_count: usize,
     pub output_path: Option<String>,
     pub stats: GCodeStatsSummary,
+}
+
+/// フォルダまたはドロップされたパス群から自動判別されたプロジェクトファイル
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct DetectedProjectFiles {
+    pub b_cu: Option<String>,
+    pub edge_cuts: Option<String>,
+    pub drills: Vec<String>,
+}
+
+impl DetectedProjectFiles {
+    /// 1件も見つからなかったかどうかを返す
+    pub fn is_empty(&self) -> bool {
+        self.b_cu.is_none() && self.edge_cuts.is_none() && self.drills.is_empty()
+    }
+}
+
+/// ファイル先頭を最大 max_bytes バイトだけ読み取って文字列化する
+fn read_head_text(path: &Path, max_bytes: usize) -> String {
+    let Ok(file) = fs::File::open(path) else {
+        return String::new();
+    };
+    let mut buf = Vec::with_capacity(max_bytes.min(4096));
+    let _ = file.take(max_bytes as u64).read_to_end(&mut buf);
+    String::from_utf8_lossy(&buf).to_lowercase()
+}
+
+/// 指定パスの集合（フォルダを含む場合は直下のファイル）から B_Cu / Edge_Cuts / Drill を自動判別する
+pub fn detect_files_from_paths(paths: &[PathBuf]) -> DetectedProjectFiles {
+    let mut candidates = Vec::new();
+    for p in paths {
+        if p.is_dir() {
+            if let Ok(entries) = fs::read_dir(p) {
+                for entry in entries.flatten() {
+                    let ep = entry.path();
+                    if ep.is_file() {
+                        candidates.push(ep);
+                    }
+                }
+            }
+        } else if p.is_file() {
+            candidates.push(p.clone());
+        }
+    }
+    candidates.sort();
+
+    let mut best_b_cu: Option<(i32, String)> = None;
+    let mut best_edge: Option<(i32, String)> = None;
+    let mut drills: Vec<String> = Vec::new();
+
+    for path in candidates {
+        let name_lower = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        let ext_lower = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+
+        // 明らかに無関係なファイルやドリル図面を除外
+        if name_lower.contains("drl_map")
+            || name_lower.contains("-map.")
+            || name_lower.contains("_map.")
+            || matches!(
+                ext_lower.as_str(),
+                "gbrjob" | "pos" | "csv" | "nc" | "gcode" | "pdf" | "svg" | "png" | "jpg" | "json" | "md"
+            )
+        {
+            continue;
+        }
+
+        let path_str = path.display().to_string();
+        let is_gerber_ext = matches!(
+            ext_lower.as_str(),
+            "gbr" | "ger" | "gbl" | "gtl" | "gko" | "gm1" | "gml"
+        );
+        let is_drill_ext = matches!(ext_lower.as_str(), "drl" | "xln" | "exc");
+
+        if is_drill_ext {
+            if !drills.iter().any(|d| d == &path_str) {
+                drills.push(path_str);
+            }
+            continue;
+        }
+
+        let head = if is_gerber_ext || ext_lower == "txt" {
+            read_head_text(&path, 4096)
+        } else {
+            String::new()
+        };
+
+        if ext_lower == "txt" {
+            if head.contains("m48") && (head.contains("metric") || head.contains("inch")) {
+                if !drills.iter().any(|d| d == &path_str) {
+                    drills.push(path_str);
+                }
+            }
+            continue;
+        }
+
+        if !is_gerber_ext {
+            continue;
+        }
+
+        // B_Cu スコア判定
+        let mut b_score = 0;
+        if head.contains("filefunction,copper") && head.contains("bot") {
+            b_score += 100;
+        }
+        if name_lower.contains("b_cu")
+            || name_lower.contains("b.cu")
+            || name_lower.contains("b-cu")
+            || name_lower.contains("bottom")
+        {
+            b_score += 80;
+        }
+        if ext_lower == "gbl" {
+            b_score += 70;
+        }
+        // 裏面が見つからない場合のフォールバックとして表面銅箔を低スコアで候補化
+        if b_score == 0
+            && (name_lower.contains("f_cu")
+                || name_lower.contains("f.cu")
+                || name_lower.contains("f-cu")
+                || ext_lower == "gtl")
+        {
+            b_score = 20;
+        }
+        if b_score > 0 && best_b_cu.as_ref().is_none_or(|(s, _)| b_score > *s) {
+            best_b_cu = Some((b_score, path_str.clone()));
+        }
+
+        // Edge_Cuts スコア判定
+        let mut e_score = 0;
+        if head.contains("filefunction,profile") {
+            e_score += 100;
+        }
+        if name_lower.contains("edge_cuts")
+            || name_lower.contains("edge.cuts")
+            || name_lower.contains("edge-cuts")
+            || name_lower.contains("outline")
+            || name_lower.contains("profile")
+            || name_lower.contains("boardoutline")
+        {
+            e_score += 80;
+        }
+        if matches!(ext_lower.as_str(), "gko" | "gm1" | "gml") {
+            e_score += 70;
+        }
+        if e_score > 0 && best_edge.as_ref().is_none_or(|(s, _)| e_score > *s) {
+            best_edge = Some((e_score, path_str));
+        }
+    }
+
+    drills.sort();
+    DetectedProjectFiles {
+        b_cu: best_b_cu.map(|(_, p)| p),
+        edge_cuts: best_edge.map(|(_, p)| p),
+        drills,
+    }
+}
+
+/// フォルダ直下のファイルから B_Cu / Edge_Cuts / Drill を自動判別する
+pub fn detect_files_in_folder(folder: &Path) -> Result<DetectedProjectFiles, String> {
+    if !folder.is_dir() {
+        return Err(format!("フォルダが見つかりません: {}", folder.display()));
+    }
+    Ok(detect_files_from_paths(&[folder.to_path_buf()]))
 }
 
 /// ヘッドレスCAMエンジン
@@ -220,15 +395,65 @@ impl CamEngine {
             self.edge_cuts_data = Some(g);
         }
 
-        if self.config.drill.enabled && !self.config.drill.filepath.is_empty() {
-            let d = ExcellonParser::parse_file(&self.config.drill.filepath)
-                .map_err(|e| format!("Drill 読込エラー: {}", e))?;
-            logs.push(format!("Drill 読込: {}", d.summary()));
-            self.drill_data = Some(d);
+        let drill_paths = self.config.drill.all_filepaths();
+        if self.config.drill.enabled && !drill_paths.is_empty() {
+            let mut merged = DrillData::new();
+            for p in &drill_paths {
+                let d = ExcellonParser::parse_file(p)
+                    .map_err(|e| format!("Drill 読込エラー ({}): {}", p, e))?;
+                merged.extend(d);
+            }
+            logs.push(format!(
+                "Drill 読込 ({}ファイル): {}",
+                drill_paths.len(),
+                merged.summary()
+            ));
+            self.drill_data = Some(merged);
         }
 
         self.finalize_loaded_data(&mut logs);
         Ok(logs)
+    }
+
+    /// 自動判別されたファイル群をレイヤー設定へ反映する
+    pub fn apply_detected_files(&mut self, detected: &DetectedProjectFiles) -> Vec<String> {
+        let mut logs = Vec::new();
+        if let Some(ref p) = detected.b_cu {
+            self.config.b_cu.filepath = p.clone();
+            self.config.b_cu.enabled = true;
+            logs.push(if is_en() {
+                format!("Auto-detected B_Cu: {}", p)
+            } else {
+                format!("自動判別 B_Cu: {}", p)
+            });
+        }
+        if let Some(ref p) = detected.edge_cuts {
+            self.config.edge_cuts.filepath = p.clone();
+            self.config.edge_cuts.enabled = true;
+            logs.push(if is_en() {
+                format!("Auto-detected Edge_Cuts: {}", p)
+            } else {
+                format!("自動判別 Edge_Cuts: {}", p)
+            });
+        }
+        if !detected.drills.is_empty() {
+            self.config.drill.set_filepaths(detected.drills.clone());
+            self.config.drill.enabled = true;
+            logs.push(if is_en() {
+                format!(
+                    "Auto-detected Drill ({} files): {}",
+                    detected.drills.len(),
+                    detected.drills.join(", ")
+                )
+            } else {
+                format!(
+                    "自動判別 Drill ({}ファイル): {}",
+                    detected.drills.len(),
+                    detected.drills.join(", ")
+                )
+            });
+        }
+        logs
     }
 
     /// GUI 向け: 個別ファイルのエラーでも中断せず残りを読み込む
@@ -272,21 +497,38 @@ impl CamEngine {
             }
         }
 
-        if self.config.drill.enabled && !self.config.drill.filepath.is_empty() {
-            match ExcellonParser::parse_file(&self.config.drill.filepath) {
-                Ok(d) => {
-                    logs.push(if is_en() {
-                        format!("Loaded Drill: {}", d.summary())
+        let drill_paths = self.config.drill.all_filepaths();
+        if self.config.drill.enabled && !drill_paths.is_empty() {
+            let mut merged = DrillData::new();
+            let mut loaded_count = 0usize;
+            for p in &drill_paths {
+                match ExcellonParser::parse_file(p) {
+                    Ok(d) => {
+                        merged.extend(d);
+                        loaded_count += 1;
+                    }
+                    Err(e) => logs.push(if is_en() {
+                        format!("Drill error ({}): {}", p, e)
                     } else {
-                        format!("Drill 読込: {}", d.summary())
-                    });
-                    self.drill_data = Some(d);
+                        format!("Drill エラー ({}): {}", p, e)
+                    }),
                 }
-                Err(e) => logs.push(if is_en() {
-                    format!("Drill error: {}", e)
+            }
+            if loaded_count > 0 {
+                logs.push(if is_en() {
+                    format!(
+                        "Loaded Drill ({} files): {}",
+                        loaded_count,
+                        merged.summary()
+                    )
                 } else {
-                    format!("Drill エラー: {}", e)
-                }),
+                    format!(
+                        "Drill 読込 ({}ファイル): {}",
+                        loaded_count,
+                        merged.summary()
+                    )
+                });
+                self.drill_data = Some(merged);
             }
         }
 
@@ -851,5 +1093,53 @@ mod tests {
             .expect("Drill 用プリセットの適用に成功すること");
         assert!(drill.mill_holes);
         assert_eq!(drill.mirror_axis, crate::core::mirror::MirrorAxis::X);
+    }
+
+    #[test]
+    fn test_detect_files_and_multi_drill_merge() {
+        let dir = std::env::temp_dir().join(format!(
+            "altaircam_detect_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let b_cu = dir.join("board-B_Cu.gbr");
+        let edge = dir.join("board-Edge_Cuts.gbr");
+        let pth = dir.join("board-PTH.drl");
+        let npth = dir.join("board-NPTH.drl");
+        let drl_map = dir.join("board-drl_map.gbr");
+
+        fs::write(&b_cu, "%TF.FileFunction,Copper,L2,Bot*%\n").unwrap();
+        fs::write(&edge, "%TF.FileFunction,Profile,NP*%\n").unwrap();
+        fs::write(
+            &pth,
+            "M48\nMETRIC,TZ\nT1C0.800\n%\nT1\nX001000Y002000\nM30\n",
+        )
+        .unwrap();
+        fs::write(
+            &npth,
+            "M48\nMETRIC,TZ\nT1C3.200\n%\nT1\nX005000Y006000\nX007000Y008000\nM30\n",
+        )
+        .unwrap();
+        fs::write(&drl_map, "M48\n").unwrap();
+
+        let detected = detect_files_in_folder(&dir).unwrap();
+        assert_eq!(detected.b_cu.as_deref(), Some(b_cu.to_string_lossy().as_ref()));
+        assert_eq!(
+            detected.edge_cuts.as_deref(),
+            Some(edge.to_string_lossy().as_ref())
+        );
+        assert_eq!(detected.drills.len(), 2);
+
+        let mut engine = CamEngine::new(AppProjectConfig::default());
+        engine.apply_detected_files(&detected);
+        engine.config.b_cu.enabled = false;
+        engine.config.edge_cuts.enabled = false;
+        let _ = engine.load_files_best_effort();
+        let drill = engine.drill_data.as_ref().expect("結合ドリルデータが読み込まれること");
+        assert_eq!(drill.holes.len(), 3);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -7,7 +7,7 @@ use eframe::egui;
 
 use altair_cam::i18n::{is_en, t};
 use crate::config::{AppProjectConfig, ProxyMode};
-use crate::updater::UpdateInfo;
+use crate::updater::{format_bytes, UpdateInfo, UpdateProgress, UpdateStage};
 
 /// 公式ホームページの URL
 pub const HOMEPAGE_URL: &str = "https://altairu.github.io/AltairCAM/";
@@ -301,8 +301,9 @@ pub fn render_all_dialogs(
     logs: &[String],
     update_dialog: &mut Option<UpdateInfo>,
     update_status_text: &Option<String>,
+    update_progress: Option<&UpdateProgress>,
     updating_in_progress: bool,
-    on_start_update_install: &mut dyn FnMut(String),
+    on_start_update_install: &mut dyn FnMut(String, u64),
 ) {
     render_help_dialog(ctx, dialogs);
     render_license_dialog(ctx, dialogs);
@@ -313,6 +314,7 @@ pub fn render_all_dialogs(
         ctx,
         update_dialog,
         update_status_text,
+        update_progress,
         updating_in_progress,
         on_start_update_install,
     );
@@ -1151,13 +1153,26 @@ fn render_about_dialog(
     }
 }
 
+/// アップデート工程の表示ラベルを返す
+fn update_stage_label(stage: UpdateStage) -> &'static str {
+    match stage {
+        UpdateStage::Connecting => t("サーバーへ接続中...", "Connecting to server..."),
+        UpdateStage::Downloading => t("更新ファイルをダウンロード中...", "Downloading update..."),
+        UpdateStage::Verifying => t("ファイルを検証中...", "Verifying file..."),
+        UpdateStage::Replacing => t("実行ファイルを差し替え中...", "Replacing executable..."),
+        UpdateStage::InstallingCli => t("CLI ツールを更新中...", "Updating CLI companion..."),
+        UpdateStage::Restarting => t("再起動しています...", "Restarting..."),
+    }
+}
+
 /// アップデート通知ダイアログ
 fn render_update_dialog(
     ctx: &egui::Context,
     update_dialog: &mut Option<UpdateInfo>,
     update_status_text: &Option<String>,
+    update_progress: Option<&UpdateProgress>,
     updating_in_progress: bool,
-    on_start_update_install: &mut dyn FnMut(String),
+    on_start_update_install: &mut dyn FnMut(String, u64),
 ) {
     if let Some(info) = update_dialog.clone() {
         let mut open = true;
@@ -1165,7 +1180,7 @@ fn render_update_dialog(
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
-            .default_width(420.0)
+            .default_width(440.0)
             .show(ctx, |ui| {
                 ui.label(if is_en() {
                     format!(
@@ -1185,7 +1200,80 @@ fn render_update_dialog(
                         ui.label(&info.release_notes);
                     });
                 ui.separator();
-                if let Some(ref status) = update_status_text {
+                if updating_in_progress {
+                    if let Some(progress) = update_progress {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(update_stage_label(progress.stage));
+                        });
+                        ui.add_space(4.0);
+                        match progress.fraction() {
+                            Some(frac) => {
+                                ui.add(
+                                    egui::ProgressBar::new(frac)
+                                        .show_percentage()
+                                        .animate(true),
+                                );
+                            }
+                            None => {
+                                ui.add(egui::ProgressBar::new(0.0).animate(true));
+                            }
+                        }
+                        if progress.stage == UpdateStage::Downloading {
+                            let size_text = match progress.total_bytes {
+                                Some(total) if total > 0 => format!(
+                                    "{} / {}",
+                                    format_bytes(progress.downloaded_bytes),
+                                    format_bytes(total)
+                                ),
+                                _ => format_bytes(progress.downloaded_bytes),
+                            };
+                            let detail = if progress.speed_bytes_per_sec > 0.0 {
+                                format!(
+                                    "{} ({}/s)",
+                                    size_text,
+                                    format_bytes(progress.speed_bytes_per_sec as u64)
+                                )
+                            } else {
+                                size_text
+                            };
+                            ui.small(detail);
+                        }
+                        ui.add_space(4.0);
+                        let steps = [
+                            (UpdateStage::Connecting, t("接続", "Connect")),
+                            (UpdateStage::Downloading, t("ダウンロード", "Download")),
+                            (UpdateStage::Verifying, t("検証", "Verify")),
+                            (UpdateStage::Replacing, t("差し替え", "Replace")),
+                            (UpdateStage::Restarting, t("再起動", "Restart")),
+                        ];
+                        let current_rank = match progress.stage {
+                            UpdateStage::Connecting => 0,
+                            UpdateStage::Downloading => 1,
+                            UpdateStage::Verifying => 2,
+                            UpdateStage::Replacing | UpdateStage::InstallingCli => 3,
+                            UpdateStage::Restarting => 4,
+                        };
+                        ui.horizontal_wrapped(|ui| {
+                            for (idx, (_, label)) in steps.iter().enumerate() {
+                                if idx > 0 {
+                                    ui.weak("->");
+                                }
+                                let text = if idx < current_rank {
+                                    egui::RichText::new(*label)
+                                        .small()
+                                        .color(egui::Color32::from_rgb(16, 185, 129))
+                                } else if idx == current_rank {
+                                    egui::RichText::new(*label).small().strong()
+                                } else {
+                                    egui::RichText::new(*label).small().weak()
+                                };
+                                ui.label(text);
+                            }
+                        });
+                        ui.add_space(6.0);
+                    }
+                } else if let Some(ref status) = update_status_text {
                     ui.label(status);
                     ui.add_space(4.0);
                 }
@@ -1200,7 +1288,7 @@ fn render_update_dialog(
                             .add_enabled(!updating_in_progress, egui::Button::new(btn_text))
                             .clicked()
                         {
-                            on_start_update_install(dl_url.clone());
+                            on_start_update_install(dl_url.clone(), info.asset_size);
                         }
                     }
                     ui.hyperlink_to(t("リリースページを開く", "Open Release Page"), &info.html_url);

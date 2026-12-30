@@ -7,6 +7,7 @@ use std::fs;
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 const GITHUB_API_LATEST: &str = "https://api.github.com/repos/Altairu/AltairCAM/releases/latest";
 const GITHUB_RELEASES_ATOM: &str = "https://github.com/Altairu/AltairCAM/releases.atom";
@@ -38,8 +39,61 @@ pub struct UpdateInfo {
     pub release_notes: String,
     pub html_url: String,
     pub exe_download_url: Option<String>,
-    #[allow(dead_code)]
     pub asset_size: u64,
+}
+
+/// アップデート処理の現在の工程
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateStage {
+    Connecting,
+    Downloading,
+    Verifying,
+    Replacing,
+    InstallingCli,
+    Restarting,
+}
+
+/// アップデート進行状況
+#[derive(Debug, Clone)]
+pub struct UpdateProgress {
+    pub stage: UpdateStage,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub speed_bytes_per_sec: f64,
+}
+
+impl UpdateProgress {
+    /// 全体の進捗率 (0.0 - 1.0) を返す。不定のときは None
+    pub fn fraction(&self) -> Option<f32> {
+        match self.stage {
+            UpdateStage::Connecting => None,
+            UpdateStage::Downloading => {
+                let total = self.total_bytes?;
+                if total == 0 {
+                    return None;
+                }
+                let ratio = (self.downloaded_bytes as f64 / total as f64).clamp(0.0, 1.0);
+                Some((ratio * 0.90) as f32)
+            }
+            UpdateStage::Verifying => Some(0.92),
+            UpdateStage::Replacing => Some(0.95),
+            UpdateStage::InstallingCli => Some(0.98),
+            UpdateStage::Restarting => Some(1.0),
+        }
+    }
+}
+
+/// バイト数を B / KB / MB 単位の文字列に整形する
+pub fn format_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = 1024.0 * 1024.0;
+    if bytes as f64 >= MB {
+        format!("{:.1} MB", bytes as f64 / MB)
+    } else if bytes as f64 >= KB {
+        format!("{:.1} KB", bytes as f64 / KB)
+    } else {
+        format!("{} B", bytes)
+    }
 }
 
 /// 起動時に前回のアップデートで残った .old ファイルを削除する
@@ -234,7 +288,20 @@ fn build_update_info_from_tag(
 }
 
 /// 更新をダウンロードして実行ファイルを差し替え、再起動する
+#[allow(dead_code)]
 pub fn download_and_install_update(download_url: &str) -> Result<(), String> {
+    download_and_install_update_with_progress(download_url, 0, |_| {})
+}
+
+/// 進捗コールバック付きで更新をダウンロードして実行ファイルを差し替え、再起動する
+pub fn download_and_install_update_with_progress<F>(
+    download_url: &str,
+    expected_size: u64,
+    mut on_progress: F,
+) -> Result<(), String>
+where
+    F: FnMut(UpdateProgress),
+{
     let current_exe = env::current_exe()
         .map_err(|e| format!("実行ファイルパスの取得に失敗しました: {}", e))?;
     let exe_dir = current_exe
@@ -248,6 +315,13 @@ pub fn download_and_install_update(download_url: &str) -> Result<(), String> {
     let temp_new_path: PathBuf = env::temp_dir().join(format!("altaircam_update_{}.exe", std::process::id()));
     let backup_old_path: PathBuf = exe_dir.join(format!("{}.old", exe_name));
 
+    on_progress(UpdateProgress {
+        stage: UpdateStage::Connecting,
+        downloaded_bytes: 0,
+        total_bytes: if expected_size > 0 { Some(expected_size) } else { None },
+        speed_bytes_per_sec: 0.0,
+    });
+
     // 新しいバイナリをダウンロード
     let agent = altair_cam::http_client::agent()?;
     let mut response = agent
@@ -256,13 +330,71 @@ pub fn download_and_install_update(download_url: &str) -> Result<(), String> {
         .call()
         .map_err(|e| format!("更新ファイルのダウンロードに失敗しました: {}", e))?;
 
-    let mut bytes = Vec::new();
-    response
-        .body_mut()
-        .as_reader()
-        .take(200 * 1024 * 1024) // 上限200MB
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("ダウンロードデータの読み取りに失敗しました: {}", e))?;
+    let content_length = response
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u64>().ok())
+        .filter(|&n| n > 0);
+    let total_bytes = content_length.or(if expected_size > 0 {
+        Some(expected_size)
+    } else {
+        None
+    });
+
+    const MAX_BYTES: usize = 200 * 1024 * 1024; // 上限200MB
+    let mut bytes = match total_bytes {
+        Some(total) => Vec::with_capacity((total as usize).min(MAX_BYTES)),
+        None => Vec::new(),
+    };
+    let mut buf = [0u8; 64 * 1024];
+    let mut reader = response.body_mut().as_reader().take(MAX_BYTES as u64);
+    let started = Instant::now();
+    let mut last_notify = Instant::now();
+
+    on_progress(UpdateProgress {
+        stage: UpdateStage::Downloading,
+        downloaded_bytes: 0,
+        total_bytes,
+        speed_bytes_per_sec: 0.0,
+    });
+
+    loop {
+        let read_len = reader
+            .read(&mut buf)
+            .map_err(|e| format!("ダウンロードデータの読み取りに失敗しました: {}", e))?;
+        if read_len == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&buf[..read_len]);
+        let downloaded = bytes.len() as u64;
+        if last_notify.elapsed() >= Duration::from_millis(50) {
+            let elapsed = started.elapsed().as_secs_f64().max(0.001);
+            on_progress(UpdateProgress {
+                stage: UpdateStage::Downloading,
+                downloaded_bytes: downloaded,
+                total_bytes,
+                speed_bytes_per_sec: downloaded as f64 / elapsed,
+            });
+            last_notify = Instant::now();
+        }
+    }
+
+    let final_downloaded = bytes.len() as u64;
+    let total_elapsed = started.elapsed().as_secs_f64().max(0.001);
+    on_progress(UpdateProgress {
+        stage: UpdateStage::Downloading,
+        downloaded_bytes: final_downloaded,
+        total_bytes: total_bytes.or(Some(final_downloaded)),
+        speed_bytes_per_sec: final_downloaded as f64 / total_elapsed,
+    });
+
+    on_progress(UpdateProgress {
+        stage: UpdateStage::Verifying,
+        downloaded_bytes: final_downloaded,
+        total_bytes: total_bytes.or(Some(final_downloaded)),
+        speed_bytes_per_sec: 0.0,
+    });
 
     if bytes.is_empty() {
         return Err("ダウンロードされたファイルが空です".to_string());
@@ -278,6 +410,13 @@ pub fn download_and_install_update(download_url: &str) -> Result<(), String> {
         let _ = fs::remove_file(&backup_old_path);
     }
 
+    on_progress(UpdateProgress {
+        stage: UpdateStage::Replacing,
+        downloaded_bytes: final_downloaded,
+        total_bytes: total_bytes.or(Some(final_downloaded)),
+        speed_bytes_per_sec: 0.0,
+    });
+
     // 実行中のexeをリネームし、新しいexeを配置
     match fs::rename(&current_exe, &backup_old_path) {
         Ok(()) => {
@@ -291,7 +430,22 @@ pub fn download_and_install_update(download_url: &str) -> Result<(), String> {
 
             // 同梱 CLI (altaircam-cli.exe) もベストエフォートで配置する
             #[cfg(target_os = "windows")]
-            try_install_cli_companion(download_url, exe_dir);
+            {
+                on_progress(UpdateProgress {
+                    stage: UpdateStage::InstallingCli,
+                    downloaded_bytes: final_downloaded,
+                    total_bytes: total_bytes.or(Some(final_downloaded)),
+                    speed_bytes_per_sec: 0.0,
+                });
+                try_install_cli_companion(download_url, exe_dir);
+            }
+
+            on_progress(UpdateProgress {
+                stage: UpdateStage::Restarting,
+                downloaded_bytes: final_downloaded,
+                total_bytes: total_bytes.or(Some(final_downloaded)),
+                speed_bytes_per_sec: 0.0,
+            });
 
             // 新しいプロセスを起動して現在プロセスを終了
             Command::new(&current_exe)
@@ -506,5 +660,36 @@ mod tests {
         // 同じバージョンや古いバージョンの場合は None
         assert!(build_update_info_from_tag("2.0.11", &current, "v2.0.11", &Version::new(2, 0, 11)).is_none());
         assert!(build_update_info_from_tag("2.0.11", &current, "v2.0.10", &Version::new(2, 0, 10)).is_none());
+    }
+
+    #[test]
+    fn test_format_bytes_and_progress_fraction() {
+        assert_eq!(format_bytes(512), "512 B");
+        assert_eq!(format_bytes(2048), "2.0 KB");
+        assert_eq!(format_bytes(10 * 1024 * 1024), "10.0 MB");
+
+        let p_conn = UpdateProgress {
+            stage: UpdateStage::Connecting,
+            downloaded_bytes: 0,
+            total_bytes: None,
+            speed_bytes_per_sec: 0.0,
+        };
+        assert_eq!(p_conn.fraction(), None);
+
+        let p_dl = UpdateProgress {
+            stage: UpdateStage::Downloading,
+            downloaded_bytes: 50,
+            total_bytes: Some(100),
+            speed_bytes_per_sec: 10.0,
+        };
+        assert!((p_dl.fraction().unwrap() - 0.45).abs() < 1e-4);
+
+        let p_restart = UpdateProgress {
+            stage: UpdateStage::Restarting,
+            downloaded_bytes: 100,
+            total_bytes: Some(100),
+            speed_bytes_per_sec: 0.0,
+        };
+        assert_eq!(p_restart.fraction(), Some(1.0));
     }
 }

@@ -296,6 +296,12 @@ impl DrillData {
             format!("穴数: {}, 長穴: {}", self.holes.len(), self.slots.len())
         }
     }
+
+    /// 別のドリルデータ（例: NPTH）を結合する
+    pub fn extend(&mut self, other: DrillData) {
+        self.holes.extend(other.holes);
+        self.slots.extend(other.slots);
+    }
 }
 
 /// ツールパス（連続した点の列、閉ループまたは開パス）

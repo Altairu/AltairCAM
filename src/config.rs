@@ -297,6 +297,8 @@ pub fn default_tool_presets() -> Vec<ToolPreset> {
 pub struct LayerConfig {
     pub name: String,
     pub filepath: String,
+    #[serde(default)]
+    pub extra_filepaths: Vec<String>,
     pub enabled: bool,
     pub mirror_axis: MirrorAxis,
     pub tool_diameter: f64,
@@ -327,6 +329,52 @@ pub struct LayerConfig {
 }
 
 impl LayerConfig {
+    /// 空文字や重複を除いた全ファイルパス一覧を返す
+    pub fn all_filepaths(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for p in std::iter::once(&self.filepath).chain(self.extra_filepaths.iter()) {
+            let trimmed = p.trim();
+            if !trimmed.is_empty() && !out.iter().any(|existing| existing == trimmed) {
+                out.push(trimmed.to_string());
+            }
+        }
+        out
+    }
+
+    /// ファイルパス一覧を正規化して設定する（1件目を filepath、2件目以降を extra_filepaths に格納）
+    pub fn set_filepaths(&mut self, paths: Vec<String>) {
+        let mut unique = Vec::new();
+        for p in paths {
+            let trimmed = p.trim();
+            if !trimmed.is_empty() && !unique.iter().any(|existing| existing == trimmed) {
+                unique.push(trimmed.to_string());
+            }
+        }
+        if unique.is_empty() {
+            self.filepath.clear();
+            self.extra_filepaths.clear();
+        } else {
+            self.filepath = unique.remove(0);
+            self.extra_filepaths = unique;
+        }
+    }
+
+    /// 既存リストへ重複を除いてファイルパスを追加する
+    pub fn add_filepaths(&mut self, paths: Vec<String>) {
+        let mut all = self.all_filepaths();
+        all.extend(paths);
+        self.set_filepaths(all);
+    }
+
+    /// 指定インデックスのファイルパスを削除する
+    pub fn remove_filepath_at(&mut self, index: usize) {
+        let mut all = self.all_filepaths();
+        if index < all.len() {
+            all.remove(index);
+            self.set_filepaths(all);
+        }
+    }
+
     /// プリセットの切削条件をレイヤー設定へ適用する
     pub fn apply_preset(&mut self, preset: &ToolPreset) {
         self.tool_diameter = preset.tool_diameter;
@@ -359,6 +407,7 @@ impl LayerConfig {
         Self {
             name: "B_Cu".to_string(),
             filepath: String::new(),
+            extra_filepaths: Vec::new(),
             enabled: true,
             mirror_axis: MirrorAxis::X,
             tool_diameter: 0.1,
@@ -387,6 +436,7 @@ impl LayerConfig {
         Self {
             name: "Edge_Cuts".to_string(),
             filepath: String::new(),
+            extra_filepaths: Vec::new(),
             enabled: true,
             mirror_axis: MirrorAxis::X,
             tool_diameter: 0.8,
@@ -415,6 +465,7 @@ impl LayerConfig {
         Self {
             name: "Drill".to_string(),
             filepath: String::new(),
+            extra_filepaths: Vec::new(),
             enabled: true,
             mirror_axis: MirrorAxis::X,
             tool_diameter: 0.8,
