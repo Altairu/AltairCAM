@@ -26,14 +26,97 @@ jobs:
       - name: Build release binary
         run: cargo build --release
 
-      - name: Prepare release asset
+      - name: Prepare release assets
         shell: pwsh
         run: |
           Copy-Item target\release\AltairCAM.exe AltairCAM-windows-x86_64.exe
           Compress-Archive -Path target\release\altaircam-cli.exe -DestinationPath altaircam-cli-windows-x86_64.zip -Force
 
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-assets
+          path: |
+            AltairCAM-windows-x86_64.exe
+            altaircam-cli-windows-x86_64.zip
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-3-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libssl-dev \
+            pkg-config \
+            libwayland-dev
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "linux-release"
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Build .deb package
+        run: |
+          cargo install cargo-deb --locked
+          cargo deb --no-build --output AltairCAM-linux-x86_64.deb
+
+      - name: Build AppImage
+        run: |
+          rm -rf AppDir
+          mkdir -p AppDir/usr/bin
+          cp target/release/AltairCAM AppDir/usr/bin/altaircam
+          cp target/release/altaircam-cli AppDir/usr/bin/altaircam-cli
+          cp packaging/linux/altaircam.desktop AppDir/altaircam.desktop
+          cp AltairCAM.png AppDir/altaircam.png
+          cat << 'EOF' > AppDir/AppRun
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/bin/altaircam" "$@"
+          EOF
+          chmod +x AppDir/AppRun AppDir/usr/bin/altaircam AppDir/usr/bin/altaircam-cli
+          curl -fsSL -o appimagetool-x86_64.AppImage "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+          chmod +x appimagetool-x86_64.AppImage
+          ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run AppDir AltairCAM-linux-x86_64.AppImage
+
+      - name: Archive CLI binary
+        run: tar -czf altaircam-cli-linux-x86_64.tar.gz -C target/release altaircam-cli
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-assets
+          path: |
+            AltairCAM-linux-x86_64.deb
+            AltairCAM-linux-x86_64.AppImage
+            altaircam-cli-linux-x86_64.tar.gz
+
+  publish-release:
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
       - name: Create GitHub Release
-        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$env:GITHUB_REF_NAME" AltairCAM-windows-x86_64.exe altaircam-cli-windows-x86_64.zip --generate-notes
+        run: |
+          gh release create "$GITHUB_REF_NAME" release-assets/* --generate-notes

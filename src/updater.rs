@@ -14,6 +14,59 @@ const GITHUB_RELEASES_ATOM: &str = "https://github.com/Altairu/AltairCAM/release
 const GITHUB_RELEASES_BASE: &str = "https://github.com/Altairu/AltairCAM/releases";
 const WINDOWS_ASSET_NAME: &str = "AltairCAM-windows-x86_64.exe";
 const WINDOWS_CLI_ZIP_NAME: &str = "altaircam-cli-windows-x86_64.zip";
+#[allow(dead_code)]
+const LINUX_APPIMAGE_ASSET_NAME: &str = "AltairCAM-linux-x86_64.AppImage";
+#[allow(dead_code)]
+const LINUX_DEB_ASSET_NAME: &str = "AltairCAM-linux-x86_64.deb";
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum LinuxInstallKind {
+    AppImage(PathBuf),
+    Deb,
+    Standalone,
+}
+
+#[cfg(target_os = "linux")]
+fn detect_linux_install_kind() -> LinuxInstallKind {
+    if let Ok(appimage) = env::var("APPIMAGE") {
+        let trimmed = appimage.trim();
+        if !trimmed.is_empty() {
+            return LinuxInstallKind::AppImage(PathBuf::from(trimmed));
+        }
+    }
+    if let Ok(exe) = env::current_exe() {
+        if exe.starts_with("/usr/bin") || exe.starts_with("/usr/local/bin") {
+            return LinuxInstallKind::Deb;
+        }
+        if let Ok(status) = Command::new("dpkg").args(["-S", &exe.to_string_lossy()]).output() {
+            if status.status.success() {
+                return LinuxInstallKind::Deb;
+            }
+        }
+    }
+    LinuxInstallKind::Standalone
+}
+
+/// 現在の OS と実行形態に対応するダウンロードアセット名を返す
+fn target_asset_name() -> Option<&'static str> {
+    #[cfg(target_os = "windows")]
+    {
+        Some(WINDOWS_ASSET_NAME)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        match detect_linux_install_kind() {
+            LinuxInstallKind::AppImage(_) => Some(LINUX_APPIMAGE_ASSET_NAME),
+            LinuxInstallKind::Deb => Some(LINUX_DEB_ASSET_NAME),
+            LinuxInstallKind::Standalone => None,
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        None
+    }
+}
 
 #[derive(Debug, Deserialize)]
 struct GitHubRelease {
@@ -98,6 +151,17 @@ pub fn format_bytes(bytes: u64) -> String {
 
 /// 起動時に前回のアップデートで残った .old ファイルを削除する
 pub fn cleanup_old_executable() {
+    #[cfg(target_os = "linux")]
+    if let Ok(appimage) = env::var("APPIMAGE") {
+        let trimmed = appimage.trim();
+        if !trimmed.is_empty() {
+            let old_path = PathBuf::from(format!("{}.old", trimmed));
+            if old_path.exists() {
+                let _ = fs::remove_file(&old_path);
+            }
+            return;
+        }
+    }
     if let Ok(exe_path) = env::current_exe() {
         let mut old_path = exe_path.clone();
         if let Some(name) = exe_path.file_name().and_then(|n| n.to_str()) {
@@ -149,25 +213,32 @@ fn fetch_latest_from_api(current_str: &str, current_ver: &Version) -> Result<Opt
         return Ok(None);
     }
 
-    // Windows用の .exe アセットを探す（AltairCAM-windows-x86_64.exe を優先し、CLIバイナリを除外）
-    let exe_asset = release
-        .assets
-        .iter()
-        .find(|a| a.name.eq_ignore_ascii_case(WINDOWS_ASSET_NAME))
-        .or_else(|| {
+    // 実行環境に対応するアセットを探す
+    let target_name = target_asset_name();
+    let matched_asset = target_name.and_then(|name| {
+        release
+            .assets
+            .iter()
+            .find(|a| a.name.eq_ignore_ascii_case(name))
+    });
+    let matched_asset = matched_asset.or_else(|| {
+        if cfg!(target_os = "windows") {
             release.assets.iter().find(|a| {
                 let lower = a.name.to_lowercase();
                 lower.ends_with(".exe") && !lower.contains("cli")
             })
-        });
+        } else {
+            None
+        }
+    });
 
     Ok(Some(UpdateInfo {
         current_version: current_str.to_string(),
         latest_version: latest_ver.to_string(),
         release_notes: release.body.unwrap_or_default(),
         html_url: release.html_url,
-        exe_download_url: exe_asset.map(|a| a.browser_download_url.clone()),
-        asset_size: exe_asset.map(|a| a.size).unwrap_or(0),
+        exe_download_url: matched_asset.map(|a| a.browser_download_url.clone()),
+        asset_size: matched_asset.map(|a| a.size).unwrap_or(0),
     }))
 }
 
@@ -279,10 +350,12 @@ fn build_update_info_from_tag(
         latest_version: latest_ver.to_string(),
         release_notes: "GitHub APIの制限によりリリースノートを取得できませんでした。詳細はリリースページをご確認ください。".to_string(),
         html_url: format!("{}/tag/{}", GITHUB_RELEASES_BASE, tag_name),
-        exe_download_url: Some(format!(
-            "{}/download/{}/{}",
-            GITHUB_RELEASES_BASE, tag_name, WINDOWS_ASSET_NAME
-        )),
+        exe_download_url: target_asset_name().map(|asset| {
+            format!(
+                "{}/download/{}/{}",
+                GITHUB_RELEASES_BASE, tag_name, asset
+            )
+        }),
         asset_size: 0,
     })
 }
@@ -399,46 +472,141 @@ where
     if bytes.is_empty() {
         return Err("ダウンロードされたファイルが空です".to_string());
     }
-    if cfg!(target_os = "windows") && !bytes.starts_with(b"MZ") {
+    #[cfg(target_os = "windows")]
+    if !bytes.starts_with(b"MZ") {
         return Err("ダウンロードされたファイルが有効なWindows実行ファイルではありません".to_string());
     }
 
-    fs::write(&temp_new_path, &bytes)
-        .map_err(|e| format!("一時ファイルの書き込みに失敗しました: {}", e))?;
-
-    if backup_old_path.exists() {
-        let _ = fs::remove_file(&backup_old_path);
+    #[cfg(target_os = "linux")]
+    {
+        return install_update_linux(
+            &bytes,
+            final_downloaded,
+            total_bytes,
+            &current_exe,
+            &mut on_progress,
+        );
     }
 
-    on_progress(UpdateProgress {
-        stage: UpdateStage::Replacing,
-        downloaded_bytes: final_downloaded,
-        total_bytes: total_bytes.or(Some(final_downloaded)),
-        speed_bytes_per_sec: 0.0,
-    });
+    #[cfg(not(target_os = "linux"))]
+    {
+        fs::write(&temp_new_path, &bytes)
+            .map_err(|e| format!("一時ファイルの書き込みに失敗しました: {}", e))?;
 
-    // 実行中のexeをリネームし、新しいexeを配置
-    match fs::rename(&current_exe, &backup_old_path) {
-        Ok(()) => {
-            // temp_dir と exe_dir が別ドライブの場合に備えて copy + remove を使用
-            if let Err(e) = fs::copy(&temp_new_path, &current_exe) {
-                let _ = fs::rename(&backup_old_path, &current_exe);
+        if backup_old_path.exists() {
+            let _ = fs::remove_file(&backup_old_path);
+        }
+
+        on_progress(UpdateProgress {
+            stage: UpdateStage::Replacing,
+            downloaded_bytes: final_downloaded,
+            total_bytes: total_bytes.or(Some(final_downloaded)),
+            speed_bytes_per_sec: 0.0,
+        });
+
+        // 実行中のexeをリネームし、新しいexeを配置
+        match fs::rename(&current_exe, &backup_old_path) {
+            Ok(()) => {
+                // temp_dir と exe_dir が別ドライブの場合に備えて copy + remove を使用
+                if let Err(e) = fs::copy(&temp_new_path, &current_exe) {
+                    let _ = fs::rename(&backup_old_path, &current_exe);
+                    let _ = fs::remove_file(&temp_new_path);
+                    return Err(format!("新しい実行ファイルの配置に失敗しました: {}", e));
+                }
                 let _ = fs::remove_file(&temp_new_path);
-                return Err(format!("新しい実行ファイルの配置に失敗しました: {}", e));
-            }
-            let _ = fs::remove_file(&temp_new_path);
 
-            // 同梱 CLI (altaircam-cli.exe) もベストエフォートで配置する
-            #[cfg(target_os = "windows")]
-            {
+                // 同梱 CLI (altaircam-cli.exe) もベストエフォートで配置する
+                #[cfg(target_os = "windows")]
+                {
+                    on_progress(UpdateProgress {
+                        stage: UpdateStage::InstallingCli,
+                        downloaded_bytes: final_downloaded,
+                        total_bytes: total_bytes.or(Some(final_downloaded)),
+                        speed_bytes_per_sec: 0.0,
+                    });
+                    try_install_cli_companion(download_url, exe_dir);
+                }
+
                 on_progress(UpdateProgress {
-                    stage: UpdateStage::InstallingCli,
+                    stage: UpdateStage::Restarting,
                     downloaded_bytes: final_downloaded,
                     total_bytes: total_bytes.or(Some(final_downloaded)),
                     speed_bytes_per_sec: 0.0,
                 });
-                try_install_cli_companion(download_url, exe_dir);
+
+                // 新しいプロセスを起動して現在プロセスを終了
+                Command::new(&current_exe)
+                    .spawn()
+                    .map_err(|e| format!("再起動に失敗しました: {}", e))?;
+
+                std::process::exit(0);
             }
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && cfg!(target_os = "windows") => {
+                // Program Files 等で権限が必要な場合は管理者権限昇格で差し替える
+                install_elevated_windows(&temp_new_path, &current_exe)?;
+                std::process::exit(0);
+            }
+            Err(e) => {
+                let _ = fs::remove_file(&temp_new_path);
+                return Err(format!("既存ファイルの退避に失敗しました（権限を確認してください）: {}", e));
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn install_update_linux<F>(
+    bytes: &[u8],
+    final_downloaded: u64,
+    total_bytes: Option<u64>,
+    current_exe: &std::path::Path,
+    on_progress: &mut F,
+) -> Result<(), String>
+where
+    F: FnMut(UpdateProgress),
+{
+    use std::os::unix::fs::PermissionsExt;
+
+    match detect_linux_install_kind() {
+        LinuxInstallKind::AppImage(appimage_path) => {
+            if !bytes.starts_with(b"\x7fELF") {
+                return Err("ダウンロードされたファイルが有効な AppImage (ELF) ではありません".to_string());
+            }
+            let temp_new = env::temp_dir().join(format!("altaircam_update_{}.AppImage", std::process::id()));
+            fs::write(&temp_new, bytes)
+                .map_err(|e| format!("一時ファイルの書き込みに失敗しました: {}", e))?;
+            let mut perms = fs::metadata(&temp_new)
+                .map_err(|e| format!("一時ファイルの権限取得に失敗しました: {}", e))?
+                .permissions();
+            perms.set_mode(0o755);
+            fs::set_permissions(&temp_new, perms)
+                .map_err(|e| format!("実行権限の付与に失敗しました: {}", e))?;
+
+            on_progress(UpdateProgress {
+                stage: UpdateStage::Replacing,
+                downloaded_bytes: final_downloaded,
+                total_bytes: total_bytes.or(Some(final_downloaded)),
+                speed_bytes_per_sec: 0.0,
+            });
+
+            let backup_old = PathBuf::from(format!("{}.old", appimage_path.display()));
+            if backup_old.exists() {
+                let _ = fs::remove_file(&backup_old);
+            }
+            fs::rename(&appimage_path, &backup_old)
+                .map_err(|e| format!("既存 AppImage の退避に失敗しました: {}", e))?;
+            if let Err(e) = fs::copy(&temp_new, &appimage_path) {
+                let _ = fs::rename(&backup_old, &appimage_path);
+                let _ = fs::remove_file(&temp_new);
+                return Err(format!("新しい AppImage の配置に失敗しました: {}", e));
+            }
+            let _ = fs::remove_file(&temp_new);
+
+            let mut dst_perms = fs::metadata(&appimage_path)
+                .map_err(|e| format!("AppImage の権限取得に失敗しました: {}", e))?
+                .permissions();
+            dst_perms.set_mode(0o755);
+            let _ = fs::set_permissions(&appimage_path, dst_perms);
 
             on_progress(UpdateProgress {
                 stage: UpdateStage::Restarting,
@@ -447,21 +615,59 @@ where
                 speed_bytes_per_sec: 0.0,
             });
 
-            // 新しいプロセスを起動して現在プロセスを終了
-            Command::new(&current_exe)
+            Command::new(&appimage_path)
                 .spawn()
                 .map_err(|e| format!("再起動に失敗しました: {}", e))?;
+            std::process::exit(0);
+        }
+        LinuxInstallKind::Deb => {
+            if !bytes.starts_with(b"!<arch>\n") {
+                return Err("ダウンロードされたファイルが有効な .deb パッケージではありません".to_string());
+            }
+            let temp_deb = env::temp_dir().join(format!("altaircam_update_{}.deb", std::process::id()));
+            fs::write(&temp_deb, bytes)
+                .map_err(|e| format!("一時 .deb ファイルの書き込みに失敗しました: {}", e))?;
 
+            on_progress(UpdateProgress {
+                stage: UpdateStage::Replacing,
+                downloaded_bytes: final_downloaded,
+                total_bytes: total_bytes.or(Some(final_downloaded)),
+                speed_bytes_per_sec: 0.0,
+            });
+
+            let status = Command::new("pkexec")
+                .args(["apt-get", "install", "-y", &temp_deb.to_string_lossy()])
+                .status()
+                .map_err(|e| {
+                    format!(
+                        "pkexec の起動に失敗しました ({})。手動で実行してください: sudo apt install {}",
+                        e,
+                        temp_deb.display()
+                    )
+                })?;
+
+            if !status.success() {
+                return Err(format!(
+                    ".deb パッケージの更新がキャンセルまたは失敗しました。手動で実行してください: sudo apt install {}",
+                    temp_deb.display()
+                ));
+            }
+            let _ = fs::remove_file(&temp_deb);
+
+            on_progress(UpdateProgress {
+                stage: UpdateStage::Restarting,
+                downloaded_bytes: final_downloaded,
+                total_bytes: total_bytes.or(Some(final_downloaded)),
+                speed_bytes_per_sec: 0.0,
+            });
+
+            Command::new(current_exe)
+                .spawn()
+                .map_err(|e| format!("再起動に失敗しました: {}", e))?;
             std::process::exit(0);
         }
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && cfg!(target_os = "windows") => {
-            // Program Files 等で権限が必要な場合は管理者権限昇格で差し替える
-            install_elevated_windows(&temp_new_path, &current_exe)?;
-            std::process::exit(0);
-        }
-        Err(e) => {
-            let _ = fs::remove_file(&temp_new_path);
-            return Err(format!("既存ファイルの退避に失敗しました（権限を確認してください）: {}", e));
+        LinuxInstallKind::Standalone => {
+            Err("この実行形態では自動更新に対応していません。リリースページから最新版をダウンロードしてください。".to_string())
         }
     }
 }

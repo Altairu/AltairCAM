@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=AltairCAM
+Comment=PCB CNC CAM Software
+Exec=altaircam
+Icon=altaircam
+Terminal=false
+Categories=Electronics;Engineering;Development;

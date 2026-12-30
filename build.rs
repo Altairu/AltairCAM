@@ -35,6 +35,7 @@ fn main() {
     let version = detect_version();
     println!("cargo:rustc-env=APP_VERSION={}", version);
 
+    #[cfg(target_os = "windows")]
     if std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default() == "windows" {
         let mut res = winres::WindowsResource::new();
         if std::path::Path::new("AltairCAM.ico").exists() {

@@ -10,16 +10,27 @@ use std::sync::Arc;
 
 use crate::ui::app::AltairCamApp;
 
-/// Windows環境で日本語フォントを読み込み、eguiに設定する
+/// OS 環境で日本語フォントを読み込み、eguiに設定する
 fn setup_japanese_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
 
+    #[cfg(target_os = "windows")]
     let candidates = [
         r"C:\Windows\Fonts\BIZ-UDGothicR.ttc",
         r"C:\Windows\Fonts\meiryo.ttc",
         r"C:\Windows\Fonts\YuGothM.ttc",
         r"C:\Windows\Fonts\YuGothR.ttc",
         r"C:\Windows\Fonts\msgothic.ttc",
+    ];
+    #[cfg(not(target_os = "windows"))]
+    let candidates = [
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansJP-Regular.otf",
+        "/usr/share/fonts/truetype/fonts-japanese-gothic.ttf",
+        "/usr/share/fonts/opentype/ipafont-gothic/ipagp.ttf",
+        "/usr/share/fonts/truetype/takao-gothic/TakaoPGothic.ttf",
+        "/usr/share/fonts/truetype/vlgothic/VL-PGothic-Regular.ttf",
     ];
 
     for path in &candidates {

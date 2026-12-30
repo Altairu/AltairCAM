@@ -106,8 +106,40 @@ pub fn create_desktop_shortcut() -> Result<std::path::PathBuf, String> {
         }
         Ok(std::path::PathBuf::from(created))
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
     {
-        Err("デスクトップショートカットの作成は Windows のみ対応しています".to_string())
+        use std::os::unix::fs::PermissionsExt;
+
+        let home = std::env::var("HOME")
+            .map_err(|_| "HOME 環境変数が見つかりません".to_string())?;
+        let desktop_dir = std::path::PathBuf::from(home).join("Desktop");
+        let _ = std::fs::create_dir_all(&desktop_dir);
+        let desktop_file = desktop_dir.join("AltairCAM.desktop");
+
+        let exec_path = std::env::var("APPIMAGE")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::current_exe().ok())
+            .ok_or_else(|| "実行ファイルパスの取得に失敗しました".to_string())?;
+
+        let content = format!(
+            "[Desktop Entry]\nType=Application\nName=AltairCAM\nComment=PCB CNC CAM Software\nExec=\"{}\"\nIcon=altaircam\nTerminal=false\nCategories=Electronics;Engineering;Development;\n",
+            exec_path.display()
+        );
+        std::fs::write(&desktop_file, content)
+            .map_err(|e| format!("デスクトップショートカットの書き込みに失敗しました: {}", e))?;
+        let mut perms = std::fs::metadata(&desktop_file)
+            .map_err(|e| format!("ショートカットの権限取得に失敗しました: {}", e))?
+            .permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&desktop_file, perms)
+            .map_err(|e| format!("ショートカットの実行権限設定に失敗しました: {}", e))?;
+
+        Ok(desktop_file)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        Err("デスクトップショートカットの作成はこの OS では未対応です".to_string())
     }
 }

@@ -537,6 +537,20 @@ impl AppProjectConfig {
             let _ = fs::create_dir_all(&dir);
             return Some(dir.join("config.json"));
         }
+        if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+            if !xdg.trim().is_empty() {
+                let dir = PathBuf::from(xdg).join("AltairCAM");
+                let _ = fs::create_dir_all(&dir);
+                return Some(dir.join("config.json"));
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            if !home.trim().is_empty() {
+                let dir = PathBuf::from(home).join(".config").join("AltairCAM");
+                let _ = fs::create_dir_all(&dir);
+                return Some(dir.join("config.json"));
+            }
+        }
         std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(|d| d.join("altaircam_config.json")))

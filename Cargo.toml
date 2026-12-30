@@ -1,6 +1,6 @@
 [package]
 name = "altair_cam"
-version = "2.5.2"
+version = "2.5.3"
 edition = "2021"
 description = "PCB CNC CAM Software"
 authors = ["Altairu"]
@@ -33,8 +33,23 @@ arboard = "3.7.0"
 [target.'cfg(windows)'.dependencies]
 ureq = { version = "3.5.2", features = ["win-system-proxy"] }
 
-[build-dependencies]
+[target.'cfg(windows)'.build-dependencies]
 winres = "0.1"
+
+[package.metadata.deb]
+name = "altaircam"
+maintainer = "Altairu"
+copyright = "2026, Altairu"
+license-file = ["LICENSE", "0"]
+section = "electronics"
+priority = "optional"
+depends = "$auto"
+assets = [
+    ["target/release/AltairCAM", "usr/bin/altaircam", "755"],
+    ["target/release/altaircam-cli", "usr/bin/altaircam-cli", "755"],
+    ["packaging/linux/altaircam.desktop", "usr/share/applications/altaircam.desktop", "644"],
+    ["AltairCAM.png", "usr/share/icons/hicolor/512x512/apps/altaircam.png", "644"],
+]
 
 [profile.release]
 opt-level = 3
