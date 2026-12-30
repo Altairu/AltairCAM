@@ -9,6 +9,19 @@ use altair_cam::i18n::{is_en, t};
 use crate::config::{AppProjectConfig, ProxyMode};
 use crate::updater::UpdateInfo;
 
+/// 公式ホームページの URL
+pub const HOMEPAGE_URL: &str = "https://altairu.github.io/AltairCAM/";
+pub const HOMEPAGE_EN_URL: &str = "https://altairu.github.io/AltairCAM/en/";
+
+/// 現在の表示言語に応じた公式ホームページ URL を返す
+pub fn homepage_url() -> &'static str {
+    if is_en() {
+        HOMEPAGE_EN_URL
+    } else {
+        HOMEPAGE_URL
+    }
+}
+
 /// GitHub リポジトリおよび Issues の URL
 pub const GITHUB_REPO_URL: &str = "https://github.com/Altairu/AltairCAM";
 pub const GITHUB_ISSUES_URL: &str = "https://github.com/Altairu/AltairCAM/issues";
@@ -1127,6 +1140,7 @@ fn render_about_dialog(
             });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
+                ui.hyperlink_to(t("公式サイト", "Website"), homepage_url());
                 ui.hyperlink_to(t("GitHub リポジトリ", "GitHub Repository"), GITHUB_REPO_URL);
                 ui.hyperlink_to("Issues", GITHUB_ISSUES_URL);
             });

@@ -493,6 +493,13 @@ impl eframe::App for AltairCamApp {
                     }
                     ui.separator();
                     if ui
+                        .button(t("公式サイトを開く", "Open Website"))
+                        .clicked()
+                    {
+                        ctx.open_url(egui::OpenUrl::new_tab(dialogs::homepage_url()));
+                        ui.close();
+                    }
+                    if ui
                         .button(t("問題を報告 (GitHub Issues)...", "Report Issue (GitHub Issues)..."))
                         .clicked()
                     {
