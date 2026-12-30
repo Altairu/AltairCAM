@@ -413,7 +413,7 @@ code {
 
 @media (max-width: 960px) {
   .hero-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -573,7 +573,7 @@ h3 {
 
 @media (max-width: 620px) {
   .card-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -633,7 +633,7 @@ h3 {
 
 @media (max-width: 900px) {
   .demo-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -698,7 +698,7 @@ h3 {
 
 @media (max-width: 560px) {
   .steps-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -754,7 +754,7 @@ h3 {
 
 @media (max-width: 720px) {
   .download-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -812,6 +812,7 @@ h3 {
   background: var(--code-bg);
   color: var(--code-text);
   overflow: hidden;
+  max-inline-size: 100%;
   margin-block: 1rem;
 }
 
@@ -887,7 +888,7 @@ h3 {
 
 @media (max-width: 900px) {
   .guide-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 1.5rem;
   }
 }
@@ -947,6 +948,14 @@ h3 {
   }
 }
 
+.guide-content {
+  min-inline-size: 0;
+}
+
+.guide-content :not(pre) > code {
+  overflow-wrap: anywhere;
+}
+
 .guide-content section {
   margin-block-end: 3rem;
 }
@@ -994,6 +1003,7 @@ h3 {
 
 .table-wrap {
   overflow-x: auto;
+  max-inline-size: 100%;
   margin-block: 1rem 1.25rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -1038,13 +1048,13 @@ h3 {
 
 @media (max-width: 960px) {
   .guide-media-grid.cols-3 {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 640px) {
   .guide-media-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
