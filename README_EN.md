@@ -1,5 +1,8 @@
 # AltairCAM
 
+[![Release](https://img.shields.io/github/v/release/Altairu/AltairCAM)](https://github.com/Altairu/AltairCAM/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Altairu/AltairCAM/total)](https://github.com/Altairu/AltairCAM/releases)
+
 [日本語](README.md) | English
 
 AltairCAM is a CAM software for milling printed circuit boards designed with tools such as KiCad on a CNC milling machine. It imports Gerber files and Excellon drill files and outputs G-code for milling.

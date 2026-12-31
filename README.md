@@ -1,5 +1,8 @@
 # AltairCAM
 
+[![Release](https://img.shields.io/github/v/release/Altairu/AltairCAM)](https://github.com/Altairu/AltairCAM/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Altairu/AltairCAM/total)](https://github.com/Altairu/AltairCAM/releases)
+
 日本語 | [English](README_EN.md)
 
 KiCadなどで設計したプリント基板をCNCフライス盤で加工するためのCAMソフトウェアです。ガーバーファイルとExcellonドリルファイルを読み込み、切削用のGコードを出力します。
